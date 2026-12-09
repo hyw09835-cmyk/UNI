@@ -31,7 +31,6 @@
     <string name="mcp_last_request">Son istek %1$s</string>
     <string name="mcp_advanced">Gelişmiş ayarlar</string>
     <string name="mcp_advanced_hide">Gelişmiş ayarları gizle</string>
-    <string name="mcp_advanced_sub">Erişim anahtarları, belirteçler ve uzaktan uyandırma</string>
     <string name="mcp_port_detail">Port %1$d. USB erişimi telefon yeniden başladığında kapanır.</string>
     <string name="mcp_port_title">Dinleme portu</string>
     <string name="mcp_port_dialog_sub">Varsayılan port bu telefondaki başka bir hizmet tarafından alındığında değiştirin. Anında geçerli olur; bilgisayar yeni porta yeniden bağlanır.</string>
@@ -40,10 +39,11 @@
     <string name="mcp_port_invalid">1024 ile 65535 arasında bir tam sayı girin.</string>
     <string name="mcp_port_apply">Uygula</string>
     <string name="mcp_network_scope">Wi-Fi ve özel ağlarda erişime izin verin. Her istek bir belirteç gerektirir.</string>
+    <string name="mcp_network_plaintext">Ağ erişimi şifrelenmemiş HTTP kullanır, bu yüzden aynı ağdaki diğer cihazlar gönderilenleri görebilir. Yalnızca evinizdeki ağ veya kendi erişim noktanız gibi güvendiğiniz ağlarda açın.</string>
     <string name="mcp_cli_install">1. Bilgisayarınızı kurun</string>
     <string name="mcp_cli_install_sub">Kurulum kılavuzunu bilgisayarınızdaki yapay zekaya gönderin ya da bilgisayarda kendiniz izleyin.</string>
     <string name="mcp_copy_install">Kurulum kılavuzunu kopyala</string>
-    <string name="mcp_cli_install_prompt">UNI CLI\'yı veya bu ajan için Skill\'i kurmak üzere https://github.com/wangzan101/UNI/blob/main/docs/agent-quickstart.en.md adresini izleyin. Telefonda seçilen bağlantı yöntemini kullanın: USB, yetkili ADB kullanır; Wi-Fi/özel VPN, HTTP adresini ve özel bir belirteç dosyasını kullanır. Bağlantıyı doğrulamak için connect\'i çalıştırın. Yalnızca Skill varsa, paketindeki betiği kullanın. Sohbette telefon görevleri göndermeyin veya belirteçleri yazdırmayın.</string>
+    <string name="mcp_cli_install_prompt">UNI CLI\'yı veya bu ajan için Skill\'i kurmak üzere https://github.com/wangzan101/Mika/blob/main/docs/agent-quickstart.en.md adresini izleyin. Telefonda seçilen bağlantı yöntemini kullanın: USB, yetkili ADB kullanır; Wi-Fi/özel VPN, HTTP adresini ve özel bir belirteç dosyasını kullanır. Bağlantıyı doğrulamak için connect\'i çalıştırın. Yalnızca Skill varsa, paketindeki betiği kullanın. Sohbette telefon görevleri göndermeyin veya belirteçleri yazdırmayın.</string>
     <string name="mcp_cli_connect">2. Telefonu bağlayın</string>
     <string name="mcp_cli_connect_sub">USB veya eşleştirilmiş kablosuz hata ayıklama üzerinden bilgisayarınızda çalıştırın. connect, bağlantıyı doğrular. Yalnızca Skill varsa, ajandan paketindeki istemciyi çalıştırmasını isteyin.</string>
     <string name="mcp_copy_command">Komutu kopyala</string>
@@ -56,7 +56,7 @@
     <string name="mcp_usb_client">3. MCP istemcinizi yapılandırın</string>
     <string name="mcp_usb_client_sub">Başlatma komutu, bilgisayarda adresi ve belirteci yazdırır. Bunları istemcinize ekleyin ve yukarıdaki istek saatinin güncellendiğini kontrol edin.</string>
     <string name="mcp_copy_instructions">Kurulum talimatlarını kopyala</string>
-    <string name="mcp_usb_client_instructions">Bu bilgisayarda http://127.0.0.1:%1$d/mcp adresinde bir Streamable HTTP MCP sunucusu ekleyin. Authorization başlığını, UNI başlatma komutunun yazdırdığı belirtecin ardından Bearer olarak ayarlayın. Belirteci sohbette yazdırmayın. Araç listesine bağlanın veya yenileyin ve telefondaki istek saatinin güncellendiğini kontrol edin. Kılavuz: https://github.com/wangzan101/UNI/blob/main/docs/mcp.en.md</string>
+    <string name="mcp_usb_client_instructions">Bu bilgisayarda http://127.0.0.1:%1$d/mcp adresinde bir Streamable HTTP MCP sunucusu ekleyin. Authorization başlığını, UNI başlatma komutunun yazdırdığı belirtecin ardından Bearer olarak ayarlayın. Belirteci sohbette yazdırmayın. Araç listesine bağlanın veya yenileyin ve telefondaki istek saatinin güncellendiğini kontrol edin. Kılavuz: https://github.com/wangzan101/Mika/blob/main/docs/mcp.en.md</string>
     <string name="mcp_network_enable">Bu ağ bağlantısına izin ver</string>
     <string name="mcp_network_enable_action">Ağ erişimini etkinleştir</string>
     <string name="mcp_network_address_step">1. Erişilebilir bir adres seçin</string>
@@ -71,6 +71,19 @@
     <string name="mcp_cli_connection_check">connect, bağlantıyı doğrular. Başarılı bir istek yukarıdaki saati günceller.</string>
     <string name="mcp_history_title">Bilgisayarların geçmişi görüntülemesine izin ver</string>
     <string name="mcp_history_detail">Bağlı bilgisayarlar, redakte edilmiş model istekleri ve yanıtları dahil tüm konuşmaları, çalıştırma kayıtlarını ve kaydedilen Trace gövdelerini okuyabilir. USB ve özel ağ bağlantıları için geçerlidir.</string>
+    <string name="mcp_notif_setting_title">Bilgisayar bağlantısı bildirimi</string>
+    <string name="mcp_notif_setting_detail">Yalnızca bu bildirime ait Android ayarını açar. Orada gizleyin veya daraltın; bilgisayar bağlantısı ve diğer bildirimler çalışmaya devam eder.</string>
     <string name="progress_calling_mcp">MCP üzerinden %1$s çağrılıyor…</string>
     <string name="progress_called_mcp">MCP üzerinden %1$s çağrıldı</string>
+    <string name="mcp_task_log_title">Uzak görev kaydı</string>
+    <string name="mcp_task_log_sub">Bilgisayarların bu telefonda başlattığı görevler: ne zaman, nasıl ve ne</string>
+    <string name="mcp_task_log_empty">Henüz hiçbir bilgisayar görev başlatmadı</string>
+    <string name="mcp_task_log_foot">Yalnızca son %1$d kayıt tutulur. Kayıt hiçbir görevi engellemez.</string>
+    <string name="mcp_task_log_clear">Kaydı temizle</string>
+    <string name="mcp_task_log_clear_confirm">Bu telefondaki tüm uzak görev kaydı silinsin mi? Çalıştırma kayıtları etkilenmez.</string>
+    <string name="mcp_task_log_open_run">Çalıştırmayı görüntüle</string>
+    <string name="mcp_task_log_close">Kapat</string>
+    <string name="mcp_task_log_via_usb">USB</string>
+    <string name="mcp_task_log_via_network">Wi-Fi / VPN</string>
+    <string name="mcp_task_log_via_relay">Uzak ağ geçidi</string>
 </resources>

@@ -102,7 +102,7 @@ class AccessibilityRepairTest {
 
     @Test
     fun turnsItBackOnWhenRemovedFromTheSystemList() = runTest {
-        // 强行停止时系统会把 Mika 从无障碍列表里拿掉:一样自动打开
+        // 强行停止时系统会把 UNI 从无障碍列表里拿掉:一样自动打开
         val rig = Rig(initial = off).also { it.start(this) }
         advanceTimeBy(60_000)
         assertEquals(1, rig.restarts.size)
@@ -110,7 +110,7 @@ class AccessibilityRepairTest {
     }
 
     @Test
-    fun noRepairWhenDeclinedInMika() = runTest {
+    fun noRepairWhenDeclinedInUNI() = runTest {
         val rig = Rig(consent = RecoveryConsent(declined = setOf(RecoveryCapability.Accessibility))).also { it.start(this) }
         advanceTimeBy(60_000)
         assertEquals(emptyList<Long>(), rig.restarts)
@@ -148,6 +148,16 @@ class AccessibilityRepairTest {
         assertEquals(1, rig.restarts.size)
     }
 
+    /** 写系统设置被拒:放弃时记下系统给的原因,给设置页、自检和诊断信息。 */
+    @Test
+    fun givingUpKeepsTheSystemReason() = runTest {
+        val rig = Rig(result = PermissionResult.Failed("settings put: SecurityException")).also { it.start(this) }
+        advanceTimeBy(120_000)
+        val last = rig.repair.last.value!!
+        assertFalse(last.restarted)
+        assertEquals("settings put: SecurityException", last.error)
+    }
+
     @Test
     fun givesUpAfterLimitWithBackoff() = runTest {
         val rig = Rig(comesBack = false).also { it.start(this) }
@@ -157,6 +167,8 @@ class AccessibilityRepairTest {
         val gap = rig.restarts[1] - rig.restarts[0]
         assertTrue("gap $gap", gap >= AccessibilityRepair.CONNECT_TIMEOUT_MS + AccessibilityRepair.BACKOFF_MS)
         assertFalse(rig.repair.last.value!!.restarted)
+        // 命令都成功、只是没连上:没有系统给的原因
+        assertNull(rig.repair.last.value!!.error)
         // 用尽之后状态再变(助手掉线又回来)也不再试
         rig.helper.value = BuiltinShellStatus.Connecting
         runCurrent()
@@ -214,7 +226,7 @@ class AccessibilityRepairTest {
         assertEquals(RepairPhase.Repairing, rig.repair.phase.value)
         advanceTimeBy(10_000)
         assertEquals(RepairPhase.Idle, rig.repair.phase.value)
-        // 被拿掉了也要修;只有在 Mika 里关掉了替我打开才一直是 Idle
+        // 被拿掉了也要修;只有在 UNI 里关掉了替我打开才一直是 Idle
         assertEquals(RepairPhase.Pending, Rig(initial = off).also { it.start(this) }.repair.phase.value)
         val declined = RecoveryConsent(declined = setOf(RecoveryCapability.Accessibility))
         assertEquals(RepairPhase.Idle, Rig(initial = off, consent = declined).also { it.start(this) }.repair.phase.value)

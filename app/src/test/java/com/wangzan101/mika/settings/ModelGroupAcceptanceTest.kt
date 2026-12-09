@@ -37,7 +37,7 @@ class ModelGroupAcceptanceTest {
     private val seen = mutableListOf<Pair<UsageSource, Usage?>>()
     private val calls = mutableMapOf<String, Int>()
 
-    private fun store() = ProviderStore(tmp.root, AesGcmKeyCipher { key }, usage = { src, u -> seen += src to u }, userAgent = "Mika/test") { cfg, _, _, _ ->
+    private fun store() = ProviderStore(tmp.root, AesGcmKeyCipher { key }, usage = { src, u -> seen += src to u }, userAgent = "UNI/test") { cfg, _, _, _ ->
         ScriptedModel(cfg.model, cfg.capabilities) {
             val n = (calls[cfg.model] ?: 0) + 1
             calls[cfg.model] = n
@@ -63,7 +63,7 @@ class ModelGroupAcceptanceTest {
         val s = store()
         val (a, b) = s.twoProviderGroup()
 
-        val pool = s.modelFor(ModelRole.Main, ModelSession.of("conv")) as GroupPool
+        val pool = s.primaryModelFor(ModelRole.Main, ModelSession.of("conv")) as GroupPool
         val first = pool.complete("s", listOf(userMessage("hi")), emptyList())
         assertEquals(listOf(Part.Text("from 1")), first.parts)
 
@@ -85,7 +85,7 @@ class ModelGroupAcceptanceTest {
         assertEquals(2, calls["m2"])
 
         // 新任务(新池)同一对话也跳过冷却中的 m1
-        val fresh = s.modelFor(ModelRole.Main, ModelSession.of("conv")) as GroupPool
+        val fresh = s.primaryModelFor(ModelRole.Main, ModelSession.of("conv")) as GroupPool
         fresh.complete("s", listOf(userMessage("third")), emptyList())
         assertEquals(1, calls["m1"])
         assertEquals(3, calls["m2"])

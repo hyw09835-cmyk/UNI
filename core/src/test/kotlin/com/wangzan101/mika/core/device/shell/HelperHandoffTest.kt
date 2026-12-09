@@ -29,6 +29,25 @@ class HelperHandoffTest {
         return HandoffNonces(store, clock = { now }, wallClock = { wall }) { "n${++n}" }
     }
 
+    @Test
+    fun onlyARootHelperIsDroppedToShell() {
+        assertTrue(HelperHandoff.mustDropRoot(0))
+        assertFalse(HelperHandoff.mustDropRoot(HelperHandoff.SHELL_UID))
+        assertFalse(HelperHandoff.mustDropRoot(10_123))
+    }
+
+    @Test
+    fun relaunchedHelperRunsTheSameEntryWithTheSameArgumentsAsTheShellCommand() {
+        val args = HelperHandoff.helperArgs("com.example.app", 10_123, "ab,cd")
+        assertEquals(
+            listOf("setsid", "app_process", "/system/bin", "--nice-name=com.example.app:helper", HelperHandoff.HELPER_CLASS, "com.example.app", "10123", "ab,cd"),
+            args,
+        )
+        // 和经 adbd 起的命令是同一个入口、同样的参数(口令都不进命令行)
+        val viaAdbd = HelperHandoff.command("/data/app/base.apk", "com.example.app", 10_123, "ab,cd")
+        assertTrue(viaAdbd.contains("${HelperHandoff.HELPER_CLASS} 'com.example.app' 10123 'ab,cd'"))
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun usbScriptIsRewrittenWithAFreshNonceWhenNoncesAreClearedWhileNoHelperIsConnected() = runTest {
@@ -209,11 +228,14 @@ class HelperHandoffTest {
 
     @Test
     fun usbCommandUsesTheShortSdcardPathForTheMainUser() {
-        assertEquals("adb shell sh /sdcard/Android/data/com.wangzan101.mika/files/usb-start.sh", HelperHandoff.usbCommand(scriptPath))
+        assertEquals(
+            "adb tcpip 5555; sleep 3; adb wait-for-device; adb shell sh /sdcard/Android/data/com.wangzan101.mika/files/usb-start.sh",
+            HelperHandoff.usbCommand(scriptPath),
+        )
         // 别的用户的存储照实际路径写
         assertEquals(
             "adb shell sh /storage/emulated/10/Android/data/com.wangzan101.mika/files/usb-start.sh",
-            HelperHandoff.usbCommand("/storage/emulated/10/Android/data/com.wangzan101.mika/files/usb-start.sh"),
+            HelperHandoff.usbScriptCommand("/storage/emulated/10/Android/data/com.wangzan101.mika/files/usb-start.sh"),
         )
     }
 
@@ -232,13 +254,13 @@ class HelperHandoffTest {
         // 口令只在变量里,经内建 echo 走管道,不进命令行参数
         assertTrue(script.contains("\nn='f00d'\n"))
         assertEquals(1, script.split("f00d").size - 1)
-        // 只有 shell 身份才起;APK 不在(更新过)就请用户先打开 Mika
+        // 只有 shell 身份才起;APK 不在(更新过)就请用户先打开 UNI
         assertTrue(script.contains("if [ \"\$(id -u)\" != \"2000\" ]; then"))
         assertTrue(script.contains("if [ ! -f '$apk' ]; then"))
         // 等 setsid 生效再返回,并说清结果和怎么确认
         assertTrue(script.contains("\nsleep 2\n"))
         assertTrue(script.contains("if pidof 'com.wangzan101.mika:helper' >/dev/null 2>&1; then"))
-        assertTrue(script.contains("Mika helper starting... Open Mika to confirm"))
+        assertTrue(script.contains("UNI helper starting... Open UNI to confirm"))
         assertTrue(script.contains("adb shell sh /sdcard/Android/data/com.wangzan101.mika/files/usb-start.sh"))
         assertTrue(script.endsWith("fi\n"))
     }

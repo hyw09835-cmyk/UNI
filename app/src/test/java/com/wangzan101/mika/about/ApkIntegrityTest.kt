@@ -16,15 +16,15 @@ class ApkIntegrityTest {
     @Test fun rejectsUntrustedDownloads() {
         for (url in listOf(
             "http://github.com/wangzan101/Mika/releases/download/v0.2.0/Mika.apk",
-            "https://github.com.evil.test/wangzan101/Mika/releases/download/v0.2.0/Mika.apk",
-            "https://github.com/other/Mika/releases/download/v0.2.0/Mika.apk",
+            "https://github.com.evil.test/wangzan101/UNI/releases/download/v0.2.0/UNI.apk",
+            "https://github.com/other/UNI/releases/download/v0.2.0/UNI.apk",
             "https://github.com/wangzan101/Mika/releases/download/../../other.apk",
             "https://github.com/wangzan101/Mika/releases/download/%2e%2e/%2E%2e/%2e%2e/%2e%2e/other/x.apk",
-            "https://objects.githubusercontent.com/wangzan101/Mika/releases/download/v0.2.0/Mika.apk",
+            "https://objects.githubusercontent.com/wangzan101/UNI/releases/download/v0.2.0/UNI.apk",
             "https://github.com/wangzan101/Mika/releases/download/v0.2.0/Mika.zip",
             "https://github.com/wangzan101/Mika/releases/tag/v0.2.0",
             "https://user:pass@github.com/wangzan101/Mika/releases/download/v0.2.0/Mika.apk",
-            "https://github.com:8443/wangzan101/Mika/releases/download/v0.2.0/Mika.apk",
+            "https://github.com:8443/wangzan101/UNI/releases/download/v0.2.0/UNI.apk",
         )) rejects { ApkIntegrity.requireOfficialUrl(url) }
     }
 

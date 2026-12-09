@@ -3,6 +3,7 @@ package com.wangzan101.mika.cap.sandbox
 import android.content.Context
 import android.net.ConnectivityManager
 import android.util.Log
+import com.wangzan101.mika.cap.OutputCollector
 import com.wangzan101.mika.chat.SharedFile
 import com.wangzan101.mika.core.cap.sandbox.CommandResult
 import com.wangzan101.mika.core.workspace.GatedFile
@@ -14,11 +15,13 @@ import com.wangzan101.mika.core.cap.sandbox.SandboxPort
 import com.wangzan101.mika.core.cap.sandbox.SandboxProcess
 import com.wangzan101.mika.core.cap.sandbox.SandboxShell
 import com.wangzan101.mika.core.cap.sandbox.PhoneCommandHandler
+import com.wangzan101.mika.core.cap.sandbox.SANDBOX_WORKSPACE_MAX_BYTES
 import com.wangzan101.mika.core.cap.sandbox.SandboxStatus
 import com.wangzan101.mika.core.learn.knowledge.ScriptEntry
 import com.wangzan101.mika.core.learn.knowledge.ScriptManifest
 import com.wangzan101.mika.core.cap.sandbox.ShareRules
 import com.wangzan101.mika.core.workspace.WorkspacePathCheck
+import com.wangzan101.mika.settings.FeatureFlags
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
@@ -91,7 +94,7 @@ internal class ShareQuota(private val maxFiles: Int = SHARE_MAX_FILES, private v
 
 /**
  * 启动沙箱进程的专用线程,进程存活期间一直在。启动器设了 PR_SET_PDEATHSIG,
- * 它跟的是 fork 出它的那个线程:线程池回收空闲线程时,那条线程起的命令会被当成「Mika 死了」而杀掉。
+ * 它跟的是 fork 出它的那个线程:线程池回收空闲线程时,那条线程起的命令会被当成「UNI 死了」而杀掉。
  * 协程调度器把 start() 的异常交回调用方,线程本身不会因异常退出。
  */
 private val launcherThread = Executors.newSingleThreadExecutor { r -> Thread(r, "mika-sandbox-launcher").apply { isDaemon = true } }
@@ -105,7 +108,7 @@ class AndroidSandbox internal constructor(
     /** 每次运行开一个桥会话;JVM 测试里没有安卓套接字,传 false。 */
     private val bridges: Boolean = false,
     private val version: String = "",
-    /** 存到「下载/Mika」:(已过关口核实的文件, 保存名) → 导出的文件;为空时不能导出。 */
+    /** 存到「下载/UNI」:(已过关口核实的文件, 保存名) → 导出的文件;为空时不能导出。 */
     private val exporter: (suspend (GatedFile, String) -> SharedFile)? = null,
     /** 导出成功后告诉任务(文件卡片)。 */
     private val onShared: (SharedFile) -> Unit = {},
@@ -122,6 +125,10 @@ class AndroidSandbox internal constructor(
     /** APK 内的桥客户端；已有运行环境也要随 APK 更新。 */
     private val clientScript: () -> ByteArray? = { null },
     override val folderFiles: com.wangzan101.mika.core.cap.sandbox.FolderFiles? = null,
+    /** 每个工作区最多占多少(设置 › 任务运行 › 单个工作区上限);命令能写的单个文件也按它算。每次运行现取。 */
+    private val workspaceMax: () -> Long = { SANDBOX_WORKSPACE_MAX_BYTES },
+    /** 这个工作区里的命令都带上的环境变量(项目级,见 [com.wangzan101.mika.chat.ProjectEnvStore]);只经进程环境进沙箱。 */
+    private val workspaceEnv: (workspace: String) -> Map<String, String> = { emptyMap() },
 ) : SandboxPort {
     override val tree get() = dirs.tree
 
@@ -132,9 +139,17 @@ class AndroidSandbox internal constructor(
         startPreparing = { RuntimePreparer.ensure(context, retryFailed = true) },
         allowNetwork = { state.networkAllowed },
         proxy = { NetProxyStore.get(context).get() },
+        workspaceMax = { FeatureFlags.get(context).workspaceMaxBytes() },
         clientScript = { context.assets.open("sandbox/mika").use { it.readBytes() } },
         folderFiles = GrantedFolderFiles(context.applicationContext),
+        workspaceEnv = { ws -> (context.applicationContext as? com.wangzan101.mika.MikaApp)?.workspaceEnv(ws).orEmpty() },
     )
+
+    override fun workspaceMaxBytes(): Long =
+        runCatching { workspaceMax() }.getOrDefault(SANDBOX_WORKSPACE_MAX_BYTES).coerceAtLeast(1L)
+
+    /** 启动器的 RLIMIT_FSIZE(单个文件上限,MB);和工作区上限一致,一个文件最大能占满整个工作区。 */
+    private fun maxFileMb(): Long = (workspaceMaxBytes() shr 20).coerceIn(1L, 1_048_576L)
 
     private val quota = ShareQuota()
 
@@ -142,6 +157,9 @@ class AndroidSandbox internal constructor(
     private val sizes = ConcurrentHashMap<String, SizeEntry>()
 
     private fun dir(workspace: String): File = dirs.workspace(WorkspaceKey.parse(workspace))
+
+    /** 工作区自带的环境变量;读不出来时不带,不挡命令。 */
+    private fun envOf(workspace: String): Map<String, String> = runCatching { workspaceEnv(workspace) }.getOrDefault(emptyMap())
 
     override fun status(): SandboxStatus = currentStatus()
 
@@ -181,11 +199,11 @@ class AndroidSandbox internal constructor(
                     if (network) writeResolvConf()
                 }
             }
-            val cmd = ProcRunner.argv(dirs, ws, rel, timeoutSec, network, standIns(), argv)
+            val cmd = ProcRunner.argv(dirs, ws, rel, timeoutSec, network, standIns(), argv, maxFileMb = maxFileMb())
             // 命令结束(含超时、被杀、取消)就关掉桥:旧的名字和令牌不再能用
             val session = if (bridges) bridgeFor(workspace, network, onProgress, phone).open() else null
             try {
-                launch(cmd, ProcRunner.env(dirs, session?.name, session?.token, workspace, if (network) proxy() else ""), timeoutSec * 1000L + FALLBACK_GRACE_MS)
+                launch(cmd, ProcRunner.env(dirs, session?.name, session?.token, workspace, if (network) proxy() else "", extra = envOf(workspace)), timeoutSec * 1000L + FALLBACK_GRACE_MS)
             } finally {
                 session?.close()
             }
@@ -235,13 +253,10 @@ class AndroidSandbox internal constructor(
                         if (network) writeResolvConf()
                     }
                 }
-                val cmd = ProcRunner.argv(dirs, ws, rel, 3600, network, standIns(), argv)
-                val env = ProcRunner.env(dirs, null, null, workspace, if (network) proxy() else "", extra = environment)
+                val cmd = ProcRunner.argv(dirs, ws, rel, 3600, network, standIns(), argv, maxFileMb = maxFileMb())
+                val env = ProcRunner.env(dirs, null, null, workspace, if (network) proxy() else "", extra = envOf(workspace) + environment)
                 val p = withContext(launcherThread + NonCancellable) {
-                    ProcessBuilder(cmd).redirectErrorStream(false).apply {
-                        environment().clear()
-                        environment().putAll(env)
-                    }.start()
+                    sandboxProcess(cmd, env, mergeStderr = false).start()
                 }
                 started.set(p)
                 // 收回落在拿到租约和登记进程之间时 onRevoke 没看见它:这里补停
@@ -296,14 +311,11 @@ class AndroidSandbox internal constructor(
                 }
                 val cmd = ProcRunner.argv(
                     dirs, ws, "", 0, network, standIns(), listOf("/bin/sh"),
-                    pty = true, ptyCols = c, ptyRows = r, ptySizePath = sizeFile,
+                    pty = true, ptyCols = c, ptyRows = r, ptySizePath = sizeFile, maxFileMb = maxFileMb(),
                 )
-                val env = ProcRunner.env(dirs, null, null, workspace, if (network) proxy() else "", pty = true)
+                val env = ProcRunner.env(dirs, null, null, workspace, if (network) proxy() else "", pty = true, extra = envOf(workspace))
                 val p = withContext(launcherThread + NonCancellable) {
-                    ProcessBuilder(cmd).redirectErrorStream(true).apply {
-                        environment().clear()
-                        environment().putAll(env)
-                    }.start().also(started::set)
+                    sandboxProcess(cmd, env, mergeStderr = true).start().also(started::set)
                 }
                 if (lease.revoked) {
                     stopNow(p)
@@ -361,7 +373,7 @@ class AndroidSandbox internal constructor(
 
     /**
      * [file] 已由 ShareRules 按工作区检查过;导出时经关口打开一次(根目录是它所在的那个工作区),额度按句柄上的大小算,
-     * 复制也从这个句柄读。意外的错误只记在 Mika 这边,交出去的只有错误码和一句话,不带 Mika 的私有路径。
+     * 复制也从这个句柄读。意外的错误只记在 UNI 这边,交出去的只有错误码和一句话,不带 UNI 的私有路径。
      */
     override suspend fun share(file: File, name: String): String {
         val export = exporter ?: throw SandboxError("share_unavailable", "Saving files to Downloads is not available in this version.")
@@ -404,6 +416,13 @@ class AndroidSandbox internal constructor(
     override fun freeBytes(): Long = dirs.root.takeIf { it.exists() }?.usableSpace ?: dirs.root.parentFile?.usableSpace ?: 0L
 
     fun workspaceBytes(key: WorkspaceKey): Long = workspaceBytes(key.wire)
+
+    /**
+     * 这个工作区还放不放得下 [incoming] 字节:手机至少留 [Attachments.MIN_FREE],工作区不超过当前档位([workspaceMaxBytes])。
+     * 渠道图片、电脑传来的文件都按它判断余量;单个文件多大由各自的定额管。
+     */
+    fun hasRoom(key: WorkspaceKey, incoming: Long = 0): Boolean =
+        freeBytes() - incoming >= Attachments.MIN_FREE && workspaceBytes(key) + incoming <= workspaceMaxBytes()
 
     /** 不跟随链接地累加;缓存一分钟,本工作区跑过命令后作废。 */
     override fun workspaceBytes(workspace: String): Long {
@@ -533,10 +552,7 @@ class AndroidSandbox internal constructor(
             var started: Process? = null
             try {
                 withContext(launcherThread + NonCancellable) {
-                    started = start(ProcessBuilder(cmd).redirectErrorStream(true).apply {
-                        environment().clear()
-                        environment().putAll(env)
-                    })
+                    started = start(sandboxProcess(cmd, env, mergeStderr = true))
                 }
             } catch (e: CancellationException) {
                 started?.let(::abandon)
@@ -544,7 +560,7 @@ class AndroidSandbox internal constructor(
             }
             val p = started!!
             // 读输出用普通线程:阻塞的 read 取消不了,放在协程里会让取消一直等下去
-            val collector = OutputCollector()
+            val collector = OutputCollector(ProcRunner.OUTPUT_LIMIT)
             val reader = thread(isDaemon = true, name = "mika-sandbox-output") { runCatching { p.inputStream.use(collector::drain) } }
             try {
                 // 启动期间已被取消:在这里抛出,由下面的 catch 杀掉刚起的进程
@@ -568,7 +584,28 @@ class AndroidSandbox internal constructor(
         /** 先 SIGTERM(启动器收到后清掉整个进程树),[DESTROY_GRACE_MS] 后还在就 SIGKILL。 */
         private fun abandon(p: Process) {
             p.destroy()
-            thread(isDaemon = true, name = "mika-sandbox-reaper") { if (!p.waitFor(DESTROY_GRACE_MS, TimeUnit.MILLISECONDS)) p.destroyForcibly() }
+            reapAsync(p, "mika-sandbox-reaper")
+        }
+    }
+}
+
+/** 沙箱进程的 ProcessBuilder:环境变量只用 [env](不继承 UNI 的);[mergeStderr] 为真时标准错误并进标准输出。 */
+private fun sandboxProcess(cmd: List<String>, env: Map<String, String>, mergeStderr: Boolean): ProcessBuilder =
+    ProcessBuilder(cmd).redirectErrorStream(mergeStderr).apply {
+        environment().clear()
+        environment().putAll(env)
+    }
+
+/**
+ * 另起守护线程 [name] 兜底:[DESTROY_GRACE_MS] 内 [p] 还没退就 SIGKILL,之后(无论成败)调 [after]。
+ * 不发 SIGTERM:调用方自己决定先后(终端要先布好兜底再 destroy)。
+ */
+private fun reapAsync(p: Process, name: String, after: () -> Unit = {}) {
+    thread(isDaemon = true, name = name) {
+        try {
+            if (!p.waitFor(DESTROY_GRACE_MS, TimeUnit.MILLISECONDS)) p.destroyForcibly()
+        } finally {
+            after()
         }
     }
 }
@@ -592,17 +629,14 @@ private class SandboxProcessHandle(
     override val stdout: java.io.InputStream get() = process.inputStream
     override val stderr: java.io.InputStream get() = process.errorStream
 
+    override fun awaitExit(timeoutMs: Long): Int? =
+        if (process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) process.exitValue() else null
+
     override fun close() {
         runCatching { process.outputStream.close() }
         runCatching { process.destroy() }
         // 进程树退干净了才交还租约:还在写工作区的进程不该和重置撞上(重置会先收回、自己停进程,不等这里)
-        thread(isDaemon = true, name = "mika-sandbox-stdio-reaper") {
-            try {
-                if (!process.waitFor(DESTROY_GRACE_MS, TimeUnit.MILLISECONDS)) process.destroyForcibly()
-            } finally {
-                lease.close()
-            }
-        }
+        reapAsync(process, "mika-sandbox-stdio-reaper") { lease.close() }
         runCatching { process.inputStream.close() }
         runCatching { process.errorStream.close() }
     }
@@ -628,9 +662,7 @@ private class SandboxShellHandle(
     override fun close() {
         // Android's destroy() signals the process before closing its pipes, but it can
         // still wait on a writer during stream cleanup. Arm the watchdog before calling it.
-        thread(isDaemon = true, name = "mika-terminal-reaper") {
-            if (!process.waitFor(DESTROY_GRACE_MS, TimeUnit.MILLISECONDS)) process.destroyForcibly()
-        }
+        reapAsync(process, "mika-terminal-reaper")
         runCatching { process.destroy() }
         runCatching { process.outputStream.close() }
         runCatching { process.inputStream.close() }

@@ -74,7 +74,7 @@ internal class PhoneCapability(
 
     override fun onTaskStart(ctx: ToolContext) {
         ctx[KEY] = this
-        dwell.onIdleScroll = { ctx.sessions[id]?.movedByMika() }
+        dwell.onIdleScroll = { ctx.sessions[id]?.movedByUNI() }
     }
 
     /** 用户答过话:限制浏览快慢的 App 的屏数重新算(用户答应了接着看)。 */
@@ -112,6 +112,9 @@ internal class PhoneCapability(
 
     /** 再看一眼:此刻手机上那个 App 的界面状态。 */
     override suspend fun freshLook(ctx: ToolContext, withImage: Boolean): Look? = ctx.sessions[id]?.freshLook(withImage)
+
+    /** 打开 App 之后在后台盯晚来的开屏广告(见 [SplashAdSkipper.watch]);再打开 App 时换掉。 */
+    var splashWatch: kotlinx.coroutines.Job? = null
 
     /** 系统命令连着失败了几次;成功一次清零。 */
     var commandFailures = 0

@@ -9,7 +9,7 @@ import java.util.Locale
  * 最后整段交给 [sanitize](App 里是「复制诊断信息」那一套脱敏),每一项的事实先压成一行、截短。
  */
 object SelfCheckReport {
-    const val HEADER = "Mika self-check"
+    const val HEADER = "UNI self-check"
     private const val MAX_DETAIL = 200
 
     fun render(state: SelfCheckState, sanitize: (String) -> String = { it }): String = sanitize(buildString {
@@ -17,6 +17,7 @@ object SelfCheckReport {
         appendLine("$HEADER ${f?.appVersion ?: "?"} (build ${f?.appBuild ?: "?"})")
         if (f != null) {
             appendLine("Device: ${f.modelName}, Android ${f.androidRelease} (SDK ${f.sdk}), ${f.abis.firstOrNull() ?: "unknown ABI"}, RAM ${gb(f.ramBytes)}, ${f.screenWidth}x${f.screenHeight}")
+            f.rom?.let { appendLine("ROM: $it") }
             appendLine("Wireless debugging: ${when (f.wirelessDebugging) { true -> "present"; false -> "missing"; null -> "unknown" }}")
             f.developerOptionsPage?.let { appendLine("Developer options page: ${if (it) "present" else "missing"}") }
             if (f.phoneControlUnavailable) appendLine("Phone control: unavailable in this environment")

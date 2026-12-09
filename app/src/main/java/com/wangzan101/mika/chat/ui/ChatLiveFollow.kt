@@ -27,7 +27,6 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
     private val parkedJobs = session.parkedJobs
     private var liveIndex by session::liveIndex
     private var lingerJob by session::lingerJob
-    private var pendingStart by session::pendingStart
     private var screenSeen by session::screenSeen
     private var pipClosed by session::pipClosed
     private val scope = vm.scope
@@ -47,13 +46,15 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
     private val generatedAudios = vm.generatedAudios
     private val generatedPhotos = vm.generatedPhotos
     private val generatedVideos = vm.generatedVideos
+    private val generatedMiniApps = vm.generatedMiniApps
     private val toolLabels = vm.toolLabels
     private val activities = vm.activities
     private val steers = vm.steers
     private val clock = vm.clock
     private val autoRead = vm.autoRead
 
-    private fun maybeAutoRead(ex: Exchange) {
+    /** 开了自动朗读时读一条完成的回答;同一条只读一次。前台路径说完一句也走这里(见 [DeskChatOps])。 */
+    internal fun maybeAutoRead(ex: Exchange) {
         if (!autoRead.value) return
         val status = ex.status as? ExchangeStatus.Done ?: return
         val key = ex.runId ?: "${ex.startedAt}-${status.answer.hashCode()}"
@@ -67,7 +68,7 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
         val ui = _ui.value
         val id = ui.conversationId ?: return
         val live = ui.exchanges.getOrNull(liveIndex) ?: return
-        if (!live.status.active() || (id !in activeConversations.value && pendingStart?.isActive != true)) return
+        if (!live.status.active() || id !in activeConversations.value) return
         parked[id] = Parked(live, screenSeen, pipClosed)
         parkedJobs.remove(id)?.cancel()
         val flow = runState(id) ?: return
@@ -119,7 +120,7 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
         }
     }
 
-    fun onAudios(audios: List<com.wangzan101.mika.core.chat.GeneratedAudio>) {
+    fun onAudios(audios: List<com.wangzan101.mika.core.agent.GeneratedAudio>) {
         if (liveIndex < 0) return
         _ui.update { ui ->
             val exchanges = ui.exchanges.toMutableList()
@@ -137,7 +138,7 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
         }
     }
 
-    fun onPhotos(photos: List<com.wangzan101.mika.core.chat.GeneratedPhoto>) {
+    fun onPhotos(photos: List<com.wangzan101.mika.core.agent.GeneratedPhoto>) {
         if (liveIndex < 0) return
         _ui.update { ui ->
             val exchanges = ui.exchanges.toMutableList()
@@ -146,11 +147,20 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
         }
     }
 
-    fun onVideos(videos: List<com.wangzan101.mika.core.chat.GeneratedVideo>) {
+    fun onVideos(videos: List<com.wangzan101.mika.core.agent.GeneratedVideo>) {
         if (liveIndex < 0) return
         _ui.update { ui ->
             val exchanges = ui.exchanges.toMutableList()
             if (liveIndex in exchanges.indices) exchanges[liveIndex] = exchanges[liveIndex].copy(videos = videos)
+            ui.copy(exchanges = exchanges)
+        }
+    }
+
+    fun onMiniApps(miniapps: List<com.wangzan101.mika.core.miniapp.MiniAppMark>) {
+        if (liveIndex < 0) return
+        _ui.update { ui ->
+            val exchanges = ui.exchanges.toMutableList()
+            if (liveIndex in exchanges.indices) exchanges[liveIndex] = exchanges[liveIndex].copy(miniapps = miniapps)
             ui.copy(exchanges = exchanges)
         }
     }
@@ -185,7 +195,7 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
             }
             current != conversationId -> {
                 val live = _ui.value.exchanges.getOrNull(liveIndex)
-                if (live != null && live.status.active() && current in activeConversations.value && pendingStart?.isActive != true) actions.show(current)
+                if (live != null && live.status.active() && current in activeConversations.value) actions.show(current)
                 return
             }
         }
@@ -221,6 +231,7 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
         onAudios(generatedAudios.value)
         onPhotos(generatedPhotos.value)
         onVideos(generatedVideos.value)
+        onMiniApps(generatedMiniApps.value)
         onActivities(activities.value)
         onSteers(steers.value)
         onState(shown.second)
@@ -231,21 +242,20 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
      * 这个对话有任务在跑(从悬浮胶囊、定时任务开始的)而这里没在跟,或服务显示的换成了别的任务,就接上它。
      */
     fun refresh() {
-        session.refreshParallel()
         val id = _ui.value.conversationId ?: return
         syncSaved(id)
         if (id !in activeConversations.value) { actions.drainFollowUps(id); return }
-        if (pendingStart?.isActive == true) return
-        // 开关关着、这里没在跟任务时换对话要等任务结束:那时屏上这个对话的任务就是服务里唯一在跑的
-        follow(id, if (session.parallel()) unpark(id) else null)
+        follow(id, unpark(id))
     }
 
     /**
      * 存储里这个对话变了(别处跑完存进一轮、改了某一轮):屏上按存下的那份重排。这里跟过的那几轮按运行编号认
      * (没有编号的按原话),用这里的那份(带步骤和用时),不重复;还没存进去的接在后面;正在跟的那一问一答留在最后。
      */
-    fun syncSaved(conversationId: String) {
-        val stored = session.saved(conversationId)
+    fun syncSaved(conversationId: String) = syncSaved(conversationId, session.saved(conversationId))
+
+    /** [stored] 是这个对话存下的条目(可以先在后台读好),和屏上正在跟的合并。 */
+    fun syncSaved(conversationId: String, stored: List<Exchange>) {
         _ui.update { ui ->
             if (ui.conversationId != conversationId) return@update ui
             val live = ui.exchanges.getOrNull(liveIndex)
@@ -282,7 +292,9 @@ internal class ChatLiveFollow(private val vm: ChatViewModel, private val session
                 val audios = if (session.ownTask()) generatedAudios.value else emptyList()
                 val photos = if (session.ownTask()) generatedPhotos.value else emptyList()
                 val videos = if (session.ownTask()) generatedVideos.value else emptyList()
-                val ex = Exchange(goal, emptyList(), ExchangeStatus.Working, live = true, files = files, audios = audios, photos = photos, videos = videos, startedAt = clock())
+                val miniapps = if (session.ownTask()) generatedMiniApps.value else emptyList()
+                val ex = Exchange(goal, emptyList(), ExchangeStatus.Working, live = true, files = files, audios = audios, photos = photos, videos = videos,
+                    miniapps = miniapps, startedAt = clock())
                 it.copy(exchanges = it.exchanges + ex,
                     queued = it.queued.filterNot { q -> q.text == goal })
             }

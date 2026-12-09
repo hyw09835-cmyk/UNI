@@ -1,5 +1,6 @@
 package com.wangzan101.mika.core.screen.uistate
 
+import com.wangzan101.mika.core.tool.StepTimer
 import com.wangzan101.mika.core.tool.ToolDispatcher
 import com.wangzan101.mika.core.screen.visual.FrameDiff
 import com.wangzan101.mika.core.screen.visual.FrameGrid
@@ -136,8 +137,8 @@ internal class ScreenSession(
     var stale = false
         private set
 
-    /** Mika 自己动过这块屏(停留里轻轻滚了几下):模型手里那一屏的位置已不准,标成过时。 */
-    fun movedByMika() { stale = true }
+    /** UNI 自己动过这块屏(停留里轻轻滚了几下):模型手里那一屏的位置已不准,标成过时。 */
+    fun movedByUNI() { stale = true }
 
     /**
      * 读一屏并登记编号。[internal]:不是给模型看的(按描述找目标时),模型手里那屏过没过时照旧;
@@ -300,7 +301,7 @@ internal class ScreenSession(
      */
     suspend fun withScreen(r: ToolExecution): ToolExecution {
         val cur = try {
-            screen.waitStable(INLINE_SETTLE_MS)
+            StepTimer.settle { screen.waitStable(INLINE_SETTLE_MS) }
             snapshot()
             stabilizer!!.latest!!
         } catch (e: CancellationException) {
@@ -369,14 +370,14 @@ internal class ScreenSession(
             internal set
     }
 
-    /** 这次动作前看的那一眼,动作判完效果前留着:动作开始之前 Mika 自己又动过界面时由 [reprobe] 重看。 */
+    /** 这次动作前看的那一眼,动作判完效果前留着:动作开始之前 UNI 自己又动过界面时由 [reprobe] 重看。 */
     private var pendingProbe: EffectProbe? = null
 
     /** 这次动作的效果判完了(或不判了)。 */
     fun probeDone() { pendingProbe = null }
 
     /**
-     * 动作开始之前 Mika 自己动过界面(网页停留里轻轻滚了页面):重看一眼当作动作前的样子,免得把这点滚动算成动作的效果;
+     * 动作开始之前 UNI 自己动过界面(网页停留里轻轻滚了页面):重看一眼当作动作前的样子,免得把这点滚动算成动作的效果;
      * 模型手里那一屏的位置也已不准,标成过时。没有在等判效果的动作时什么也不做。
      */
     suspend fun reprobe() {

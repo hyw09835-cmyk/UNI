@@ -1,6 +1,7 @@
 package com.wangzan101.mika.cap.web
 
 import com.wangzan101.mika.core.cap.web.WebUrlPolicy
+import com.wangzan101.mika.core.workspace.AtomicFiles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,7 +17,7 @@ import kotlinx.serialization.json.put
 import java.io.File
 
 /**
- * 站点登记表里的一项:主机名、最近访问时间、是否在 Mika 里处于登录状态(登录核实过、或页面上看出已登录时打上,
+ * 站点登记表里的一项:主机名、最近访问时间、是否在 UNI 里处于登录状态(登录核实过、或页面上看出已登录时打上,
  * 看出已退出时去掉)。[challengedAtMs] / [challenge]:最近一次在这个网站上碰到人机验证或访问拦截的时间与种类
  * (captcha / access_blocked),这个网站的会话可能已被网站盯上;过了 [SiteRegistry.CHALLENGE_TTL_MS] 或清除该站数据后不再算。
  */
@@ -143,7 +144,7 @@ class SiteRegistry(private val dir: File, private val clock: () -> Long = System
         dir.mkdirs()
         if (corrupt) {
             // 损坏的文件挪到一边留着,不拿新内容覆盖掉
-            file.renameTo(File(dir, "$FILE.corrupt-${clock()}"))
+            AtomicFiles.quarantine(file, AtomicFiles.Quarantine.RenameCorrupt, now = clock(), dedupe = false)
             corrupt = false
         }
         val json = JsonArray(sites.values.map {
@@ -154,12 +155,7 @@ class SiteRegistry(private val dir: File, private val clock: () -> Long = System
             }
         }).toString()
         // 先写临时文件再改名,写到一半被杀不会留下半个文件
-        val tmp = File(dir, "$FILE.tmp")
-        tmp.writeText(json)
-        if (!tmp.renameTo(file)) {
-            file.writeText(json)
-            tmp.delete()
-        }
+        AtomicFiles.write(file, json, durable = false, move = AtomicFiles.Move.Rename, fallback = AtomicFiles.Fallback.WriteDirect)
         publish()
     }
 

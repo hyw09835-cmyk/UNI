@@ -1,5 +1,6 @@
 package com.wangzan101.mika.core.model.chatgpt
 
+import com.wangzan101.mika.core.net.str
 import com.wangzan101.mika.core.model.HttpSupport
 import com.wangzan101.mika.core.model.ModelError
 import com.wangzan101.mika.core.model.oauth.Pkce
@@ -231,7 +232,7 @@ class ChatGptAuth(
     companion object {
         const val ISSUER = "https://auth.openai.com"
         const val REGISTER_CLIENT_ID = "dynamic_agent_client"
-        const val APP_NAME = "Mika"
+        const val APP_NAME = "UNI"
         const val PLAN_SCOPE = "chatgpt.tokens.use.direct"
         const val SCOPES = "openid profile email offline_access resource.invoke $PLAN_SCOPE"
         const val RESOURCE = "https://api.openai.com/v1"
@@ -285,4 +286,3 @@ class ChatGptAuth(
     }
 }
 
-private fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

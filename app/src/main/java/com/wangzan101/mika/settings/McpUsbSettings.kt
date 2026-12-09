@@ -2,6 +2,7 @@ package com.wangzan101.mika.settings
 
 import com.wangzan101.mika.core.mcp.McpUsb
 import com.wangzan101.mika.core.remote.RemoteOwnership
+import com.wangzan101.mika.core.workspace.AtomicFiles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,8 +12,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -20,7 +19,7 @@ import java.util.Base64
  * 经 USB 的电脑连接(电脑用 adb 打开的那种)的开关和令牌。和局域网那种([McpSettings])各管各的,令牌也各用各的。
  *
  * - 打开时生成一个新令牌;已经开着再打开沿用原来的(电脑重跑一次命令,已经配好的不失效)。
- * - 监听起来后 [publish] 把连接信息写到 [infoFile](外部文件目录,安卓 11 起只有 Mika 和 shell 读得到)。
+ * - 监听起来后 [publish] 把连接信息写到 [infoFile](外部文件目录,安卓 11 起只有 UNI 和 shell 读得到)。
  * - 关掉时忘掉令牌(下次打开换新的)、删掉连接信息文件。
  * - 不跨重启:开关记着是哪次开机([bootId])打开的,换了一次开机就当关着,顺手清掉上次留下的文件。
  *
@@ -62,9 +61,7 @@ class McpUsbSettings(
         token?.let { return it }
         val t = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
         dir.mkdirs()
-        val tmp = File(dir, file.name + ".tmp")
-        tmp.writeText(buildJsonObject { put("boot", bootId()); put("token", t) }.toString())
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        AtomicFiles.write(file, buildJsonObject { put("boot", bootId()); put("token", t) }.toString(), durable = false)
         token = t
         _enabled.value = true
         return t
@@ -83,12 +80,9 @@ class McpUsbSettings(
         val t = token ?: return
         val f = infoFile() ?: return
         f.parentFile?.mkdirs()
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(McpUsb.info(port, t, bootId()))
-        if (!tmp.renameTo(f)) {
-            f.delete()
-            check(tmp.renameTo(f)) { "rename failed" }
-        }
+        val ok = AtomicFiles.write(f, McpUsb.info(port, t, bootId()), durable = false,
+            move = AtomicFiles.Move.Rename, fallback = AtomicFiles.Fallback.DeleteAndRetry)
+        check(ok) { "rename failed" }
     }
 
     /** 没在监听(没开起来、关了):删掉连接信息文件,电脑那边的脚本就知道没开成。 */

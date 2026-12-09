@@ -83,7 +83,7 @@ class FileTriggerStoreTest {
         assertEquals(listOf("08:00", "20:00"), FileTriggerStore(file).get("multi")!!.calendarClocks())
         sidecar.writeText("""{"states":{"multi":{"calendarTimes":["08:00","bad"]}}}""")
         assertEquals(listOf("08:00"), FileTriggerStore(file).get("multi")!!.calendarClocks())
-        assertEquals(false, File(file.parentFile, file.name + ".corrupt").exists())
+        assertEquals(emptyList<File>(), file.corruptCopies())
         sidecar.writeText("""{"states":{"multi":{"calendarTimes":["09:00","20:00"]}}}""")
         assertEquals(listOf("08:00"), FileTriggerStore(file).get("multi")!!.calendarClocks())
     }
@@ -126,6 +126,15 @@ class FileTriggerStoreTest {
     }
 
     // 来源属于扩展状态:存进 sidecar,不写进主文件,旧版严格解码仍能读整份计划。
+    @Test fun preauthorizedCallNumberSurvivesReopenWithoutEnteringTheMainFile() {
+        val file = Files.createTempDirectory("trigger-preauth").resolve("triggers.json").toFile()
+        FileTriggerStore(file).upsert(TriggerDefinition("call", "thread", "打电话", 1_000, preauthorizedCallNumber = "+12025550123"))
+
+        assertEquals("+12025550123", FileTriggerStore(file).get("call")!!.preauthorizedCallNumber)
+        assertEquals(false, file.readText().contains("preauthorized"))
+        Json.decodeFromString<TriggerSnapshot>(file.readText())
+    }
+
     @Test fun sourceSurvivesStoreReopenWithoutEnteringTheMainFile() {
         val file = Files.createTempDirectory("trigger-source").resolve("triggers.json").toFile()
         val store = FileTriggerStore(file)
@@ -148,7 +157,7 @@ class FileTriggerStoreTest {
         assertEquals(true, restored.lastConditionMet)
         assertEquals(ConditionNotify.BecomesMet, restored.notifyWhen)
         assertEquals(null, restored.baselineValue)
-        assertEquals(false, File(file.parentFile, file.name + ".corrupt").exists())
+        assertEquals(emptyList<File>(), file.corruptCopies())
     }
 
     @Test fun oldReaderCanStillReadEveryPlanAfterConditionStateIsSaved() {
@@ -192,7 +201,7 @@ class FileTriggerStoreTest {
         val restored = FileTriggerStore(file).get("windowed")!!
         assertEquals("windowed", restored.id)
         assertTrue(restored.executionWindows.isEmpty())
-        assertEquals(false, File(file.parentFile, file.name + ".corrupt").exists())
+        assertEquals(emptyList<File>(), file.corruptCopies())
     }
 
     @Test fun damagedConditionSidecarDoesNotDamageMainPlans() {
@@ -203,7 +212,42 @@ class FileTriggerStoreTest {
 
         val restored = FileTriggerStore(file)
         assertEquals("fixed", restored.all().single().id)
-        assertEquals(true, File(file.parentFile, sidecar.name + ".corrupt").isFile)
-        assertEquals(false, File(file.parentFile, file.name + ".corrupt").exists())
+        assertEquals(1, sidecar.corruptCopies().size)
+        assertEquals(emptyList<File>(), file.corruptCopies())
+    }
+    @Test fun miniAppFeedFieldsRoundTripThroughTheSidecarOnly() {
+        val file = Files.createTempDirectory("trigger-miniapp").resolve("triggers.json").toFile()
+        val plan = TriggerDefinition("feed-1", "conv", "看现价", 1_000, intervalMs = 3_600_000,
+            source = TriggerSource.User, miniappId = "price-8c21", miniappFeed = "daily")
+        FileTriggerStore(file).upsert(plan)
+
+        assertEquals(plan, FileTriggerStore(file).get("feed-1"))
+        // 主文件不带新字段：旧版本（不认识的键会整份读不出来）照样能读
+        assertEquals(false, file.readText().contains("miniapp"))
+        assertEquals(null, Json.decodeFromString<TriggerSnapshot>(file.readText()).triggers.single().miniappId)
+    }
+
+    @Test fun plansWrittenBeforeMiniAppsStillLoad() {
+        val file = Files.createTempDirectory("trigger-old").resolve("triggers.json").toFile()
+        // 旧版本写的：主文件加一份没有小应用字段的扩展状态
+        val old = TriggerDefinition("plain", "conv", "提醒", 1_000, reminderText = "喝水")
+        file.writeText(Json.encodeToString(TriggerSnapshot.serializer(), TriggerSnapshot(listOf(old), emptyList())))
+        File(file.parentFile, file.name + ".conditions").writeText("""{"states":{"plain":{"source":"User"}}}""")
+
+        val restored = FileTriggerStore(file).get("plain")!!
+        assertEquals(old.copy(source = TriggerSource.User), restored)
+        assertEquals(null, restored.miniappId)
+        assertEquals(null, restored.miniappFeed)
+    }
+
+    @Test fun channelOriginRoundTripsThroughTheSidecarOnly() {
+        val file = Files.createTempDirectory("trigger-channel").resolve("triggers.json").toFile()
+        val plan = TriggerDefinition("ch-1", "telegram-t", "每天早上报天气", 1_000, intervalMs = 86_400_000,
+            channelPeer = com.wangzan101.mika.core.run.ChannelPeer("telegram", "42", "telegram-t"))
+        FileTriggerStore(file).upsert(plan)
+
+        assertEquals(plan, FileTriggerStore(file).get("ch-1"))
+        assertEquals(false, file.readText().contains("telegram\""))
+        assertEquals(null, Json.decodeFromString<TriggerSnapshot>(file.readText()).triggers.single().channelPeer)
     }
 }

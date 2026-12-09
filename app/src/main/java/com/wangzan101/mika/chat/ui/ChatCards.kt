@@ -67,9 +67,11 @@ import com.wangzan101.mika.ui.MarkdownText
 internal class NeedOps(
     val cancel: () -> Unit, val resume: () -> Unit, val takeOver: () -> Unit, val handBack: () -> Unit,
     val finishedMyself: () -> Unit, val skip: () -> Unit, val approve: (Int) -> Unit, val decline: (Int) -> Unit,
+    val approveForTask: (Int) -> Unit = approve,
 ) {
     companion object {
-        fun of(vm: ChatViewModel) = NeedOps(vm::cancel, vm::resume, vm::takeOver, vm::handBack, vm::finishedMyself, vm::skip, vm::approve, vm::decline)
+        fun of(vm: ChatViewModel) = NeedOps(vm::cancel, vm::resume, vm::takeOver, vm::handBack, vm::finishedMyself, vm::skip, vm::approve, vm::decline,
+            vm::approveForTask)
     }
 }
 
@@ -94,9 +96,10 @@ internal fun NeedStatusCard(status: ExchangeStatus, stage: Takeover.Stage, ops: 
                 }
             }
         }
-        // 只有花钱的操作要你同意,每次只同意这一次
+        // 花钱的操作每次只同意这一次;其余([ExchangeStatus.NeedsConfirmation.taskWide])还能这次任务内同类都同意
         is ExchangeStatus.NeedsConfirmation -> NeedCard(status.title, status.body + "\n" + ConfirmationCopy.NOTE) {
             CardButton(stringResource(R.string.chat_refuse), onClick = { ops.decline(status.key) })
+            if (status.taskWide) CardButton(stringResource(R.string.confirm_allow_task), onClick = { ops.approveForTask(status.key) })
             CardButton(stringResource(R.string.chat_allow_once), primary = true, onClick = { ops.approve(status.key) })
         }
         is ExchangeStatus.Paused -> NeedCard(title ?: stringResource(if (status.resumable) R.string.chat_paused else R.string.chat_waiting_for_you), status.why) {
@@ -204,7 +207,7 @@ internal fun StatusCard(
 
 /** 这一轮生成的音频:名字/稿子开头、时长、播放/停止;点整张卡播放,再点停止。 */
 @Composable
-internal fun GeneratedAudioCards(audios: List<com.wangzan101.mika.core.chat.GeneratedAudio>, vm: ChatViewModel) {
+internal fun GeneratedAudioCards(audios: List<com.wangzan101.mika.core.agent.GeneratedAudio>, vm: ChatViewModel) {
     val playback by vm.voice.collectAsState()
     val playing = playback is VoicePlayback.Playing || playback is VoicePlayback.Loading
     val c = MikaTheme.colors
@@ -239,7 +242,7 @@ internal fun GeneratedAudioCards(audios: List<com.wangzan101.mika.core.chat.Gene
 
 /** 这一轮生成的视频:首帧封面、时长、点开用系统播放器。 */
 @Composable
-internal fun GeneratedVideoCards(videos: List<com.wangzan101.mika.core.chat.GeneratedVideo>, vm: ChatViewModel) {
+internal fun GeneratedVideoCards(videos: List<com.wangzan101.mika.core.agent.GeneratedVideo>, vm: ChatViewModel) {
     val c = MikaTheme.colors
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         videos.forEach { v ->

@@ -29,7 +29,8 @@ class CapsuleModelTest {
         service: Boolean = true,
         cardOpen: Boolean = false,
         kept: KeptPage? = null,
-    ) = CapsuleInputs(runs.toList(), mode, foreground, interactive, service, cardOpen, kept)
+        viewing: String? = null,
+    ) = CapsuleInputs(runs.toList(), mode, foreground, interactive, service, cardOpen, kept, viewing = viewing)
 
     private val kept = KeptPage(1, "c-k", "r-k", "把这门课点开,挂着别关", "course.example.com", null, null, 0, 7_200_000)
 
@@ -55,7 +56,7 @@ class CapsuleModelTest {
     @Test fun noTasksHiddenDuringTasksIdleIconWhenAlways() {
         assertEquals(CapsuleView.Hidden, model.update(inputs(), 0))
         assertEquals(CapsuleKind.Idle, shown(model.update(inputs(mode = CapsuleMode.Always), 0)).kind)
-        // 一直显示也照样在 Mika 界面里、锁屏时不显示
+        // 一直显示也照样在 UNI 界面里、锁屏时不显示
         assertEquals(CapsuleView.Hidden, model.update(inputs(mode = CapsuleMode.Always, foreground = true), 0))
         assertEquals(CapsuleView.Hidden, model.update(inputs(mode = CapsuleMode.Always, interactive = false), 0))
     }
@@ -71,7 +72,7 @@ class CapsuleModelTest {
             assertEquals("c-k", v.conversationId)
             assertTrue(v.pill)
         }
-        // 开关是「从不显示」、在 Mika 里、锁屏时照样不显示(靠通知)
+        // 开关是「从不显示」、在 UNI 里、锁屏时照样不显示(靠通知)
         assertEquals(CapsuleView.Hidden, model.update(inputs(mode = CapsuleMode.Off, kept = kept), 0))
         assertEquals(CapsuleView.Hidden, model.update(inputs(foreground = true, kept = kept), 0))
         assertEquals(CapsuleView.Hidden, model.update(inputs(interactive = false, kept = kept), 0))
@@ -110,7 +111,7 @@ class CapsuleModelTest {
         assertEquals(CapsuleKind.NeedTakeover to "需要你：付款", line(takeover, Takeover.Stage.Waiting).let { it.kind to it.text })
         assertEquals("需要你：请登录", line(TaskState.WaitingTakeover("login", "请登录"), Takeover.Stage.Waiting).text)
         assertEquals(CapsuleKind.NeedConfirm to "要你同意：发送", line(confirm).let { it.kind to it.text })
-        assertEquals(CapsuleKind.NeedAnswer to "Mika 问你：要哪个颜色？", line(TaskState.WaitingInput("要哪个颜色？")).let { it.kind to it.text })
+        assertEquals(CapsuleKind.NeedAnswer to "UNI 问你：要哪个颜色？", line(TaskState.WaitingInput("要哪个颜色？")).let { it.kind to it.text })
         assertEquals(CapsuleKind.Held to "先等等：你打开了这个 App", line(TaskState.Held(GateReason("paused", "你打开了这个 App"))).let { it.kind to it.text })
         // 要你在手机上动一下手(在系统的选择框里选一个):算要你处理
         val pick = line(TaskState.Held(GateReason("waiting_user", "「聊天」在问用哪个，请在屏幕上选一下", needsYou = true)))
@@ -182,7 +183,7 @@ class CapsuleModelTest {
     @Test fun stateChangeSwitchesAtOnce() {
         model.update(inputs(run("a", running("一"))), 0)
         val v = shown(model.update(inputs(run("a", TaskState.WaitingInput("要哪个？"))), 100))
-        assertEquals("Mika 问你：要哪个？", v.text)
+        assertEquals("UNI 问你：要哪个？", v.text)
     }
 
     // ---------- 只变宽不变窄 ----------
@@ -276,14 +277,14 @@ class CapsuleModelTest {
         val a = run("a", TaskState.Cancelled)
         assertTrue(shown(model.update(inputs(a), 0)).pill)
         assertEquals(CapsuleView.Hidden, model.update(inputs(a), CapsuleModel.LINGER_MS))
-        // 进 Mika 再出来:不再展开「已停止」
+        // 进 UNI 再出来:不再展开「已停止」
         assertEquals(CapsuleView.Hidden, model.update(inputs(a, foreground = true), CapsuleModel.LINGER_MS + 1_000))
         assertEquals(CapsuleView.Hidden, model.update(inputs(a), CapsuleModel.LINGER_MS + 2_000))
         assertNull(model.nextChangeAt)
     }
 
     @Test fun endedWhileHiddenCountsItsTimeToo() {
-        // 在 Mika 里结束、过了 10 秒才回到别的 App:不再出现
+        // 在 UNI 里结束、过了 10 秒才回到别的 App:不再出现
         val a = run("a", TaskState.Succeeded("好了"))
         assertEquals(CapsuleView.Hidden, model.update(inputs(a, foreground = true), 0))
         assertEquals(CapsuleView.Hidden, model.update(inputs(a), 60_000))
@@ -338,6 +339,55 @@ class CapsuleModelTest {
         assertEquals(CapsuleView.Hidden, model.update(inputs(), 1_000_000 + CapsuleModel.LINGER_MS - 5_000))
     }
 
+    // ---------- 办完没看的结果:扇形里的入口留到看过为止 ----------
+
+    @Test fun unseenResultOutlivesTheLingerUntilViewed() {
+        val a = run("a", TaskState.Succeeded("好了"))
+        model.update(inputs(run("a", running("x")), mode = CapsuleMode.Always), 0)
+        model.update(inputs(a, mode = CapsuleMode.Always), 1_000)
+        // 停完回到空闲图标:结果入口还在
+        val idle = shown(model.update(inputs(mode = CapsuleMode.Always), 1_000 + CapsuleModel.LINGER_MS + 60_000))
+        assertEquals(CapsuleKind.Idle, idle.kind)
+        assertEquals(listOf("a" to CapsuleKind.Done), model.unseen().map { it.run.key to it.kind })
+        // 锁屏、进别的对话都不算看过
+        model.update(inputs(mode = CapsuleMode.Always, interactive = false), 200_000)
+        model.update(inputs(mode = CapsuleMode.Always, foreground = true, viewing = "c-other"), 210_000)
+        assertEquals(listOf("a"), model.unseen().map { it.run.key })
+        // 在卡片里看了那个对话:没了
+        model.viewed("c-a")
+        assertTrue(model.unseen().isEmpty())
+    }
+
+    @Test fun openingTheConversationInMikaCountsAsViewed() {
+        model.update(inputs(run("a", TaskState.Failed("没找到", FailKind.GaveUp))), 0)
+        model.update(inputs(), CapsuleModel.LINGER_MS)
+        // UNI 不在前台时记着的当前对话不算
+        model.update(inputs(viewing = "c-a"), CapsuleModel.LINGER_MS + 1)
+        assertEquals(listOf("a"), model.unseen().map { it.run.key })
+        model.update(inputs(foreground = true, viewing = "c-a"), CapsuleModel.LINGER_MS + 2)
+        assertTrue(model.unseen().isEmpty())
+        // 结束时正开着那个对话:一开始就不留
+        model.update(inputs(run("b", TaskState.Succeeded("好了")), foreground = true, viewing = "c-b"), 100_000)
+        assertTrue(model.unseen().isEmpty())
+    }
+
+    @Test fun newerResultReplacesTheOlderEntry() {
+        model.update(inputs(run("a", TaskState.Succeeded("好了"))), 0)
+        model.update(inputs(), CapsuleModel.LINGER_MS)
+        model.update(inputs(run("b", TaskState.Cancelled)), 50_000)
+        assertEquals(listOf("b" to CapsuleKind.Cancelled), model.unseen().map { it.run.key to it.kind })
+        assertEquals(CapsuleModel.UNSEEN_KEEP, model.unseen().size)
+    }
+
+    @Test fun closingTheCapsuleOrDeletingTheChatClearsTheEntry() {
+        model.update(inputs(run("a", TaskState.Succeeded("好了")), mode = CapsuleMode.Always), 0)
+        model.update(inputs(mode = CapsuleMode.Off), CapsuleModel.LINGER_MS)
+        assertTrue(model.unseen().isEmpty())
+        model.update(inputs(run("b", TaskState.Succeeded("好了")), mode = CapsuleMode.Always), 50_000)
+        model.forget("c-b")
+        assertTrue(model.unseen().isEmpty())
+    }
+
     @Test fun idleIconOpensTheIdleCardAfterAResultHasGone() {
         val a = run("a", TaskState.Cancelled)
         model.update(inputs(a, mode = CapsuleMode.Always), 0)
@@ -387,7 +437,7 @@ class CapsuleModelTest {
         model.update(inputs(run("new", TaskState.Failed("x", FailKind.Model)), run("r", running("在搜")), run("q", TaskState.WaitingInput("要哪个？"))), 10)
         val rows = model.cardRuns()
         assertEquals(listOf("q", "r", "new", "old"), rows.map { it.run.key })
-        assertEquals(CapsuleKind.NeedAnswer to "Mika 问你：要哪个？", rows[0].kind to rows[0].line)
+        assertEquals(CapsuleKind.NeedAnswer to "UNI 问你：要哪个？", rows[0].kind to rows[0].line)
         assertEquals(0L, rows[1].startedAt)
         assertNull(rows[0].startedAt)
         assertEquals(CapsuleKind.Failed, rows[2].kind)
@@ -459,10 +509,10 @@ class CapsuleModelTest {
     // ---------- 读屏 ----------
 
     @Test fun ballDescribesItsStatus() {
-        assertEquals("Mika 在干活：在搜牙膏 · 共 2 件，点开看详情", CapsuleCopy.describe(CapsuleView.Shown(CapsuleKind.Running, "在搜牙膏 · 共 2 件", count = 2)))
+        assertEquals("UNI 在干活：在搜牙膏 · 共 2 件，点开看详情", CapsuleCopy.describe(CapsuleView.Shown(CapsuleKind.Running, "在搜牙膏 · 共 2 件", count = 2)))
         assertEquals("要你同意：发送，点开处理", CapsuleCopy.describe(CapsuleView.Shown(CapsuleKind.NeedConfirm, "要你同意：发送")))
-        assertEquals("Mika 先等等：排队中，点开看详情", CapsuleCopy.describe(CapsuleView.Shown(CapsuleKind.Held, "先等等：排队中")))
-        assertEquals("Mika 办好了 · 点开看结果", CapsuleCopy.describe(CapsuleView.Shown(CapsuleKind.Done, "办好了 · 点开看结果")))
+        assertEquals("UNI 先等等：排队中，点开看详情", CapsuleCopy.describe(CapsuleView.Shown(CapsuleKind.Held, "先等等：排队中")))
+        assertEquals("UNI 办好了 · 点开看结果", CapsuleCopy.describe(CapsuleView.Shown(CapsuleKind.Done, "办好了 · 点开看结果")))
         assertEquals(CapsuleCopy.IDLE, CapsuleCopy.describe(CapsuleView.Shown(CapsuleKind.Idle, "")))
     }
 
@@ -485,7 +535,7 @@ class CapsuleModelTest {
         assertNull(model.nextChangeAt)
         assertTrue(!CapsuleKind.Notice.active && !CapsuleKind.Notice.needsYou)
         // 读屏只说条数
-        assertEquals("Mika，3 条值得提醒", CapsuleCopy.describe(v))
+        assertEquals("UNI，3 条值得提醒", CapsuleCopy.describe(v))
         // 没有了回到空闲图标
         assertEquals(CapsuleKind.Idle, shown(model.update(notices(0), 1)).kind)
     }

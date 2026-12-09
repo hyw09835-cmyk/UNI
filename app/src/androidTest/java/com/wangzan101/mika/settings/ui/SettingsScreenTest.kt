@@ -59,7 +59,7 @@ class SettingsScreenTest {
             SettingsContent(
                 status = status, androidRelease = "14", mainModel = mainModel, onBack = {}, onProblem = onProblem,
                 onOpenModels = { opened += "models" }, onOpenPhoneOps = { opened += "phone" }, onOpenDuringWork = { opened += "work" },
-                onOpenWechat = { opened += "wechat" }, onOpenProactive = { opened += "proactive" },
+                onOpenMessagingChannels = { opened += "messaging" }, onOpenProactive = { opened += "proactive" },
                 capsuleMode = CapsuleMode.DuringTasks, onOpenCapsule = { opened += "capsule" }, onOpenNotifications = { opened += "notifications" },
                 onOpenLanguage = { opened += "language" }, onOpenAppAccess = { opened += "access" },
                 onOpenMemory = { opened += "memory" }, onOpenAdvanced = { opened += "advanced" },
@@ -91,7 +91,7 @@ class SettingsScreenTest {
         compose.setContent {
             SettingsContent(
                 status = ready, androidRelease = "14", mainModel = "DeepSeek", onBack = {}, onProblem = {}, onOpenModels = {},
-                onOpenCalls = {}, onOpenWechat = {}, onOpenProactive = {}, onOpenAppAccess = {}, onOpenSmsLogin = {},
+                onOpenCalls = {}, onOpenMessagingChannels = {}, onOpenProactive = {}, onOpenAppAccess = {}, onOpenSmsLogin = {},
                 onOpenDuringWork = {}, capsuleMode = CapsuleMode.Always, onOpenCapsule = {}, onOpenNotifications = {},
                 onOpenMemory = {}, onOpenBackup = {}, onOpenRecommendations = {}, onOpenPersonas = {}, onOpenAdvanced = {},
                 versionName = "0.1.0", onOpenAbout = {}, onPersonalStart = {}, autoArchiveDays = 7, onOpenAutoArchive = {},
@@ -101,13 +101,13 @@ class SettingsScreenTest {
             "模型已配置 · 手机操作可用",
             "模型、服务商与 Token 用量",
             "实时语音 · 运营商电话",
-            "在微信里给 Mika 安排任务",
+            "在微信里给 UNI 安排任务",
             "读取所选 App 的通知",
             "自主模式、操作节奏、步数上限与声音",
             "用别的 App 时，在屏幕上看任务进展",
-            "选择 Mika 和你说话的方式",
+            "选择 UNI 和你说话的方式",
             "什么时候弹出、去系统里改",
-            "把个人助手设为 Mika 首屏",
+            "把个人助手设为 UNI 首屏",
             "记忆、技能、操作路线与网站登录",
             "把全部数据导出成一个 ZIP 文件，或从 ZIP 恢复",
             "太久没有新消息的对话自动收进归档",
@@ -128,7 +128,7 @@ class SettingsScreenTest {
         val opened = mutableListOf<String>()
         home(opened = opened)
         // 「主动能力」在「微信」和「任务运行」之间
-        for (t in listOf("模型", "手机操作", "微信", "主动能力", "任务运行", "悬浮胶囊", "语言与外观", "通知", "记忆与数据", "应用访问", "高级与其他", "关于 Mika")) {
+        for (t in listOf("模型", "手机操作", "微信", "主动能力", "任务运行", "悬浮胶囊", "语言与外观", "通知", "记忆与数据", "应用访问", "高级与其他", "关于 UNI")) {
             scrollTo(t)
             compose.onNodeWithText(t).performClick()
         }
@@ -155,8 +155,8 @@ class SettingsScreenTest {
             compose.onNodeWithText(t).performClick()
         }
         compose.onNodeWithText("开发者选项").performScrollTo().performClick()
-        scrollTo("完全退出 Mika")
-        compose.onNodeWithText("完全退出 Mika").performClick()
+        scrollTo("完全退出 UNI")
+        compose.onNodeWithText("完全退出 UNI").performClick()
         assertEquals(listOf("proxy", "sandbox", "computer", "mcp", "recovery", "dev", "quit"), opened)
     }
 
@@ -258,18 +258,21 @@ class SettingsScreenTest {
         assertEquals(1, unpaired)
     }
 
-    /** 并行开关打开、但设备不支持时:这一行灰掉,写明原因,不给加减。 */
+    /** 任务运行页必有的「同时操作手机的任务」一行:不测它的用例给默认的 2 个座位。 */
+    private val seats get() = ParallelSetting(2, ParallelCapability.detect(34, lowRam = false, userMax = 2))
+
+    /** 设备不支持同时操作手机时:这一行灰掉,写明原因,不给加减。 */
     @Test
     fun parallelDisabledShowsReason() {
         compose.setContent {
             DuringWorkScreen(
                 keepScreenOn = true, onKeepScreenOn = {}, muteTarget = true, onMuteTarget = {},
-                parallel = ParallelSetting(2, ParallelCapability.detect(33, lowRam = false, userMax = 2, secondDisplayFailed = false)),
+                parallel = ParallelSetting(2, ParallelCapability.detect(33, lowRam = false, userMax = 2)),
                 onParallelMax = {}, onBack = {},
             )
         }
-        compose.onNodeWithText("同时进行的任务").assertIsDisplayed()
-        compose.onNodeWithText("安卓 14 以上才支持同时进行多个任务").assertIsDisplayed()
+        compose.onNodeWithText("同时操作手机的任务").assertIsDisplayed()
+        compose.onNodeWithText("同时操作手机需要安卓 14 或更新的系统").assertIsDisplayed()
         compose.onNodeWithText("1 个").assertIsDisplayed()
         compose.onNodeWithText("+").assertDoesNotExist()
     }
@@ -281,7 +284,7 @@ class SettingsScreenTest {
         compose.setContent {
             DuringWorkScreen(
                 keepScreenOn = true, onKeepScreenOn = {}, muteTarget = true, onMuteTarget = {},
-                parallel = ParallelSetting(max, ParallelCapability.detect(34, lowRam = false, userMax = max, secondDisplayFailed = false)),
+                parallel = ParallelSetting(max, ParallelCapability.detect(34, lowRam = false, userMax = max)),
                 onParallelMax = { max = it; picked += it }, onBack = {},
             )
         }
@@ -294,15 +297,6 @@ class SettingsScreenTest {
         assertEquals(listOf(3, 2), picked)
     }
 
-    @Test
-    fun duringWorkWithoutParallelHasNoParallelRow() {
-        compose.setContent {
-            DuringWorkScreen(true, {}, true, {}, parallel = null, onParallelMax = {}, onBack = {})
-        }
-        compose.onNodeWithText("被操作的 App 静音").assertIsDisplayed()
-        compose.onAllNodesWithText("同时进行的任务").assertCountEquals(0)
-    }
-
     /** 「干活时」两项默认开着,用户可以关:点了开关回调新值。 */
     @Test
     fun duringWorkTogglesCanBeTurnedOff() {
@@ -311,7 +305,7 @@ class SettingsScreenTest {
             DuringWorkScreen(
                 keepScreenOn = true, onKeepScreenOn = { changes += "screen:$it" },
                 muteTarget = true, onMuteTarget = { changes += "mute:$it" },
-                parallel = null, onParallelMax = {}, onBack = {},
+                parallel = seats, onParallelMax = {}, onBack = {},
             )
         }
         compose.onNodeWithTag("work-keep-screen-on").performClick()
@@ -319,18 +313,18 @@ class SettingsScreenTest {
         assertEquals(listOf("screen:false", "mute:false"), changes)
     }
 
-    /** 干活时 › 操作节奏:快、标准(默认)、像人三选一,点了回调新值。 */
+    /** 干活时 › 操作节奏:快(默认)、标准、像人三选一,点了回调新值。 */
     @Test
     fun operatingPaceIsOneChoiceOfThree() {
         val picked = mutableListOf<OperatingPace>()
         compose.setContent {
-            DuringWorkScreen(true, {}, true, {}, parallel = null, onParallelMax = {}, onBack = {}, onOperatingPace = { picked += it })
+            DuringWorkScreen(true, {}, true, {}, parallel = seats, onParallelMax = {}, onBack = {}, onOperatingPace = { picked += it })
         }
         compose.onNodeWithText("操作节奏").assertIsDisplayed()
-        compose.onNodeWithText("快").assertIsDisplayed()
-        compose.onNodeWithText("标准（默认）").assertIsDisplayed()
+        compose.onNodeWithText("快（默认）").assertIsDisplayed()
+        compose.onNodeWithText("标准").assertIsDisplayed()
         compose.onNodeWithText("像人").performClick()
-        compose.onNodeWithText("快").performClick()
+        compose.onNodeWithText("快（默认）").performClick()
         assertEquals(listOf(OperatingPace.HUMAN, OperatingPace.FAST), picked)
     }
 
@@ -366,9 +360,12 @@ class SettingsScreenTest {
     /** 「全部清除」先问一句;确认后清空,条数变成 0、按钮消失;取消则不动。 */
     @Test
     fun clearRoutesAsksThenEmpties() {
-        var routes by mutableStateOf(3)
+        val route = com.wangzan101.mika.core.learn.replay.Route(
+            id = "r", template = "去京东签到", slots = 0, packages = emptyList(), appVersions = emptyMap(), steps = emptyList(), lastUsedMs = 0L,
+        )
+        var routes by mutableStateOf(List(3) { route.copy(id = "r$it") })
         var cleared = 0
-        compose.setContent { RoutesScreen(routes, onClear = { cleared++; routes = 0 }, onBack = {}) }
+        compose.setContent { RoutesScreen(routes, onClear = { cleared++; routes = emptyList() }, onBack = {}) }
         compose.onNodeWithText("已记住的操作路线").assertIsDisplayed()
         compose.onNodeWithText("3 条", substring = true).assertIsDisplayed()
         compose.onNodeWithText("全部清除").performClick()
@@ -382,7 +379,45 @@ class SettingsScreenTest {
         compose.onNodeWithText("全部清除").assertDoesNotExist()
     }
 
-    /** 开发者选项:八个开关分速度、实验两组,点一下打开对应那一项。 */
+    /** 停用的路线在列表里看得见、写着停用,可以重新启用;删一条只删这一条,先问一句。 */
+    @Test
+    fun routesShowDisabledAndAllowDeleteAndRestore() {
+        val route = com.wangzan101.mika.core.learn.replay.Route(
+            id = "r", template = "去京东签到", slots = 0, packages = emptyList(), appVersions = emptyMap(), steps = emptyList(), lastUsedMs = 0L,
+        )
+        var routes by mutableStateOf(listOf(route.copy(id = "a", template = "路线甲"), route.copy(id = "b", template = "路线乙", disabled = true)))
+        val deleted = mutableListOf<String>()
+        val restored = mutableListOf<String>()
+        compose.setContent {
+            RoutesScreen(routes, onClear = {}, onBack = {},
+                onDelete = { r -> deleted += r.id; routes = routes.filterNot { it.id == r.id } },
+                onRestore = { r -> restored += r.id; routes = routes.map { if (it.id == r.id) it.copy(disabled = false) else it } })
+        }
+        compose.onNodeWithText("路线乙").assertIsDisplayed()
+        compose.onNodeWithText("多次对不上,已自动停用。重新启用前不会自己照着做。").assertIsDisplayed()
+        // 点一条打开操作面板;停用的那条才有「重新启用」
+        compose.onNodeWithText("路线乙").performClick()
+        compose.awaitOne("重新启用").performClick()
+        compose.runOnIdle { assertEquals(listOf("b"), restored) }
+        // 面板随手势收起后再点下一条
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("删除").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("路线甲").performClick()
+        compose.awaitOne("删除").assertIsDisplayed()
+        compose.onNodeWithText("重新启用").assertDoesNotExist()
+        // 删一条:先问,取消不动;确认后只少这一条
+        compose.onNodeWithText("删除").performClick()
+        compose.awaitOne("删除这条路线?", inDialog = true).assertIsDisplayed()
+        compose.clickInDialog("取消")
+        compose.runOnIdle { assertTrue(deleted.isEmpty()) }
+        compose.onNodeWithText("路线乙").performClick()
+        compose.awaitOne("删除").performClick()
+        compose.clickInDialog("删除")
+        compose.runOnIdle { assertEquals(listOf("b"), deleted) }
+        compose.onNodeWithText("路线乙").assertDoesNotExist()
+        compose.onNodeWithText("1 条", substring = true).assertIsDisplayed()
+    }
+
+    /** 开发者选项:速度、实验两组开关,点一下打开对应那一项。 */
     @Test
     fun developerOptionsHasTwoGroupsAndToggles() {
         val changed = mutableListOf<SpeedFlags>()
@@ -398,9 +433,9 @@ class SettingsScreenTest {
         scrollTo("照着上次的做法做")
         compose.onNodeWithText("照着上次的做法做").performClick()
         assertEquals(listOf(SpeedFlags(replay = true)), changed)
-        scrollTo("不同对话同时进行")
         scrollTo("长任务的摘要分条写")
         compose.onNodeWithText("长任务的摘要分条写").assertIsDisplayed()
+        compose.onAllNodesWithText("不同对话同时进行").assertCountEquals(0)
     }
 
     @Test
@@ -427,7 +462,7 @@ class SettingsScreenTest {
         compose.setContent {
             DuringWorkScreen(
                 keepScreenOn = true, onKeepScreenOn = {}, muteTarget = true, onMuteTarget = {},
-                parallel = null, onParallelMax = {}, onBack = {}, autonomous = on, onAutonomous = { toggled += it; on = it },
+                parallel = seats, onParallelMax = {}, onBack = {}, autonomous = on, onAutonomous = { toggled += it; on = it },
             )
         }
         compose.onNodeWithText(AutonomyCopy.GROUP).assertIsDisplayed()
@@ -629,7 +664,7 @@ class SettingsScreenTest {
     @Test
     fun duringWorkOmitsRedundantSubtitles() {
         compose.setContent {
-            DuringWorkScreen(true, {}, true, {}, parallel = null, onParallelMax = {}, onBack = {},
+            DuringWorkScreen(true, {}, true, {}, parallel = seats, onParallelMax = {}, onBack = {},
                 stepLimit = null, triggerRunMinutes = null, sandboxBudgetMinutes = 30, tokenBudget = null)
         }
         for (t in listOf("屏幕不熄灭", "不出声", "按人民币估算", "在小窗里点")) {
@@ -644,7 +679,7 @@ class SettingsScreenTest {
     @Test
     fun notificationsOmitsRedundantSubtitles() {
         compose.setContent { NotificationsScreen(ready, onFix = {}, onBack = {}) }
-        compose.onAllNodesWithText("允许 Mika 发通知").assertCountEquals(0)
+        compose.onAllNodesWithText("允许 UNI 发通知").assertCountEquals(0)
         compose.onAllNodesWithText("静默显示在通知栏", substring = true).assertCountEquals(0)
         compose.onNodeWithText("需要你接管、确认、回答时").assertIsDisplayed()
     }

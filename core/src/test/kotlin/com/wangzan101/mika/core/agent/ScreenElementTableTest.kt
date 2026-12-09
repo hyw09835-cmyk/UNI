@@ -1,5 +1,6 @@
 package com.wangzan101.mika.core.agent
 
+import com.wangzan101.mika.core.model.TokenEstimate
 import com.wangzan101.mika.core.assembly.toolDispatcher
 import com.wangzan101.mika.core.model.*
 import com.wangzan101.mika.core.run.record.RunEvent
@@ -95,7 +96,7 @@ class ScreenElementTableTest {
         assertEquals(2, views.size); assertEquals(views.first().content, views.last().content)
         val recorded = events.filterIsInstance<RunEvent.ToolResult>().single { it.tool == "phone_observe" }
         assertTrue(recorded.resultJson.contains("\"elements\"")); assertFalse(recorded.resultJson.contains("elementTables"))
-        assertTrue("s1" in visibleReads(listOf(Message(Role.Tool, listOf(views.first()), Author.Mika))))
+        assertTrue("s1" in visibleReads(listOf(Message(Role.Tool, listOf(views.first()), Author.UNI))))
         return views.first().content
     }
 }

@@ -13,9 +13,10 @@ import com.wangzan101.mika.core.agent.TaskState
 enum class SkillResult { verified, unverified, failed, verifier_rejected, unreviewed }
 
 /**
- * 结果卡片下的技能提示:「Mika 学会了一项技能:… · 看看」([draftId])、
+ * 结果卡片下的技能提示:「UNI 学会了一项技能:… · 看看」([draftId])、
  * 「这项技能最近不灵,先停用了 · 恢复 · 删除」([suspended] 是技能名)。
  */
+@kotlinx.serialization.Serializable
 data class SkillNote(val text: String, val draftId: String? = null, val suspended: String? = null)
 
 /** 个人技能的最近使用结果与自动停用(运行中不灵就停用)。 */

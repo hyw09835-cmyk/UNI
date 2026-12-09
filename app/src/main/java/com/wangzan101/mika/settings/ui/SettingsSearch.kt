@@ -13,6 +13,7 @@ internal sealed interface SettingsDestination {
     data class ModelRoute(val route: SettingsModelRoute) : SettingsDestination
     data object Plans : SettingsDestination
     data object Files : SettingsDestination
+    data object MiniApps : SettingsDestination
     data object Personal : SettingsDestination
     data object Personas : SettingsDestination
     data object Memory : SettingsDestination
@@ -41,8 +42,6 @@ internal enum class SettingsRequirement {
     Memory,
     /** 接入了模型下的子页路由。 */
     ModelSubPages,
-    /** 实验开关「同时进行的任务」打开着。 */
-    ParallelTasks,
     /** Android 16+ 的实时任务通知。 */
     LiveTaskUpdates,
 }

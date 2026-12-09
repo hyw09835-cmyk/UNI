@@ -1,5 +1,7 @@
 package com.wangzan101.mika.core.action
 
+import com.wangzan101.mika.core.tool.StepTimer
+import com.wangzan101.mika.core.run.record.StepTiming
 import com.wangzan101.mika.core.tool.Risk
 import com.wangzan101.mika.core.safety.gate.ConfirmationGate
 import com.wangzan101.mika.core.safety.gate.Irreversible
@@ -161,10 +163,11 @@ class ActionExecutor(
         var d = decision.judge(call.name, args, origin)
         // 不在屏上、工具声明要问的一步(会改动东西的 root 命令):调用方问得到人就当场问,同意了按这次同意再判一次;
         // 问不到人(这次运行不能问、调用方不是模型单步)就不做,照被拦下记
-        val ask = if (d is Decision.Required || d is Decision.Denied) tools.approvalRisk(call.name, args)?.ask else null
+        val declared = if (d is Decision.Required || d is Decision.Denied) tools.approvalRisk(call.name, args) else null
+        val ask = declared?.ask
         if (ask != null) {
             val hit = Irreversible(ask.action, ask.content)
-            val answer = (if (d is Decision.Required) followUp.approve(ask) else null)
+            val answer = (if (d is Decision.Required) followUp.approve(ask, declared.taskWide) else null)
                 ?: return declined(call, args, origin, before, hit, ToolExecution(Refusals.unavailable()), followUp, "approval_unavailable")
             if (answer.content["ok"] != JsonPrimitive(true)) return declined(call, args, origin, before, hit, answer, followUp, "confirmation_declined")
             d = decision.judge(call.name, args, origin)
@@ -202,7 +205,7 @@ class ActionExecutor(
         site?.let(tools::outwardStart)
         var done = false
         try {
-            val outcome = if (policy.actionCapMs == null) ran(step) else {
+            val outcome = if (!policy.finishOnceStarted) ran(step) else {
                 // 先在可取消区取得执行权，再保护脚本动作与记录；不能在 NonCancellable 内等人工交回。
                 suspend fun finishAction() = withContext(NonCancellable) { ran(step) }
                 tools.withScreenControl(call.name, successful = {
@@ -255,7 +258,9 @@ class ActionExecutor(
         // 改状态的动作:记下执行前账本的位置,之后(含这次结果自带的那一屏)有没有重新读过由回答前的核对来看
         val changes = tools.declaredRisk(call.name) != Risk.Read && (s.offScreen || ClassifiedRisk.changesState(s.verb))
         val mark = tools.ledgerMark()
-        val raw = (s.preset ?: offScreen?.exhausted(call.name)?.let { ToolExecution(it) } ?: execute(s, sub))
+        // 这一步里等界面、打字、读屏、截图、认字、动作本身各花了多久(端口往里记;脚本的子步各装各的,不重复算)
+        val timer = StepTimer()
+        val raw = (s.preset ?: offScreen?.exhausted(call.name)?.let { ToolExecution(it) } ?: withContext(timer) { execute(s, sub) })
             .let { r -> s.note?.let { r.with(content = JsonObject(r.content + it)) } ?: r }
             .let { r -> if (s.pacedMs > 0) r.with(waitMs = r.waitMs + s.pacedMs) else r }
             .let { r -> if (s.idleScrolls > 0) r.with(record = JsonObject(r.record + ("idleScrolls" to JsonPrimitive(s.idleScrolls)))) else r }
@@ -300,7 +305,12 @@ class ActionExecutor(
             Frames.WhenChanged -> (exec.image ?: exec.frame)?.takeIf { exec.changed != false }?.let(recorder::saveFrame)
             Frames.None -> null
         }
-        recorder.result(n, call.name, s.verb, content, exec.record, exec.changed, shotId, durationMs, policy.source, call.id, exec.waitMs)
+        recorder.result(n, call.name, s.verb, content, exec.record, exec.changed, shotId, durationMs, policy.source, call.id, exec.waitMs,
+            timing = StepTiming(
+                settleMs = timer.settleMs, typeMs = timer.typeMs, paceMs = exec.waitMs,
+                readMs = timer.ms(StepTimer.Part.Read), shotMs = timer.ms(StepTimer.Part.Shot),
+                ocrMs = timer.ms(StepTimer.Part.Ocr), gestureMs = timer.ms(StepTimer.Part.Gesture),
+            ))
         if (recorder.savesScreens) exec.playback?.let { capture ->
             val beforeId = capture.before?.let(recorder::saveFrame)
             val afterId = capture.after?.let(recorder::saveFrame)
@@ -316,8 +326,9 @@ class ActionExecutor(
 
     private suspend fun execute(s: Step, sub: SubActions?): ToolExecution {
         val call = if (s.offScreen && offScreen != null) offScreen.capTimeout(s.call, s.args) else s.call
-        val cap = s.origin.policy.actionCapMs ?: return tools.execute(call, pass, s.origin.step, sub)
-        // 动作自己有上限
+        val cap = s.origin.policy.actionCapMs
+        // 每个单步动作都有总时限(见 [OriginPolicy.actionCapMs]);容器里的动作各自有时限,外层不再套(见 [AgentTool.boundedInside])
+        if (tools.boundedInside(call.name)) return tools.execute(call, pass, s.origin.step, sub)
         return withTimeoutOrNull(cap) { tools.execute(call, pass, s.origin.step, sub) } ?: ToolExecution(buildJsonObject {
             put("ok", false); put("error", "action_timeout"); put("message", "the action did not finish within ${cap / 1000} s; read the screen before going on")
         })
@@ -349,7 +360,7 @@ class ActionExecutor(
         return seen
     }
 
-    /** 作用在 Mika 自己身上:不做;模型单步照常拿到说明、记进运行记录。 */
+    /** 作用在 UNI 自己身上:不做;模型单步照常拿到说明、记进运行记录。 */
     private fun ownApp(call: Part.ToolCall, args: JsonObject, origin: Origin, before: List<GuardVerdict>, followUp: FollowUp): ActionOutcome {
         val content = Refusals.content(Refusals.OWN_APP, origin.policy.refusals, before, null, null)
         if (origin.policy.recordsRefusal) {

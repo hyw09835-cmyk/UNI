@@ -1,5 +1,6 @@
 package com.wangzan101.mika.core.agent
 
+import com.wangzan101.mika.core.model.TokenEstimate
 import com.wangzan101.mika.core.cap.root.RootPort
 import com.wangzan101.mika.core.cap.root.RootRun
 import com.wangzan101.mika.core.learn.knowledge.GuideCatalog
@@ -35,6 +36,22 @@ class PromptSurfaceTest {
         override fun save(items: List<MemoryItem>) {}
     }
 
+    /** 有小应用能力、但一个小应用都没有:开局只多 miniapp_open 的入口。 */
+    private object NoMiniApps : com.wangzan101.mika.core.miniapp.MiniAppPort {
+        override fun list() = emptyList<com.wangzan101.mika.core.miniapp.IndexApp>()
+        override fun card(id: String): String? = null
+        override fun file(id: String, path: String): String? = null
+        override fun query(id: String, action: String?, sql: String?, params: kotlinx.serialization.json.JsonObject, forModel: Boolean) =
+            com.wangzan101.mika.core.miniapp.ActionResult.Rejected("no_app", id)
+        override suspend fun run(id: String, action: String, params: kotlinx.serialization.json.JsonObject, source: String, allowAsk: Boolean, page: com.wangzan101.mika.core.miniapp.PageCaller?) =
+            com.wangzan101.mika.core.miniapp.ActionResult.Rejected("no_app", id)
+        override fun undo(id: String, batch: Long, source: String) = com.wangzan101.mika.core.miniapp.ActionResult.Rejected("no_app", id)
+        override fun batchOf(id: String, table: String, row: Long): Long? = null
+        override suspend fun save(req: com.wangzan101.mika.core.miniapp.SaveRequest) = com.wangzan101.mika.core.miniapp.SaveOutcome.Invalid(listOf("not here"))
+        override fun boundTo(conversationId: String): String? = null
+        override fun signals(id: String, signals: Set<String>) {}
+    }
+
     private class Combo(val tools: () -> ToolDispatcher, val flags: SpeedFlags = SpeedFlags.OFF, val memory: MemoryStore? = null)
 
     private val bundled = KnowledgeStore(KnowledgeStore.loadBundled())
@@ -65,6 +82,7 @@ class PromptSurfaceTest {
                     childHost = com.wangzan101.mika.core.run.ChildRunHost { spec, _ ->
                         com.wangzan101.mika.core.run.ChildResult(spec.id, com.wangzan101.mika.core.run.ChildPhase.Completed, "") },
                     runRecords = NoRecords,
+                    miniapps = NoMiniApps,
                 )
             }, SpeedFlags(inlineScreen = true, batchSteps = true, deepLinks = true), mem)
         },
@@ -108,7 +126,7 @@ class PromptSurfaceTest {
             val system = m.system!!.toByteArray().size
             val tools = m.tools.sumOf { (it.name + it.description + it.parametersJsonSchema).toByteArray().size }
             val tokens = TokenEstimate.of(listOf(com.wangzan101.mika.core.model.Message(com.wangzan101.mika.core.model.Role.User,
-                listOf(Part.Text(m.system!! + m.tools.joinToString("") { it.name + it.description + it.parametersJsonSchema })), com.wangzan101.mika.core.model.Author.Mika)))
+                listOf(Part.Text(m.system!! + m.tools.joinToString("") { it.name + it.description + it.parametersJsonSchema })), com.wangzan101.mika.core.model.Author.UNI)))
             sizes.appendLine("$name: system $system bytes, ${m.tools.size} tools $tools bytes, total ${system + tools} bytes, ~$tokens tokens")
         }
         print(sizes)
@@ -124,7 +142,7 @@ class PromptSurfaceTest {
         PromptSurface.check("persona/layer", com.wangzan101.mika.core.prompt.PersonaPrompt.layer("测试人格", "先给结论,再展开;少用感叹号。")!!)
     }
 
-    /** 改了称呼之后模型多看到、看到不一样的那几段:身份那一段、「Mika 是 App 的名字」的说明、人格层的固定头。 */
+    /** 改了称呼之后模型多看到、看到不一样的那几段:身份那一段、「UNI 是 App 的名字」的说明、人格层的固定头。 */
     @Test fun personaRenamed() {
         val identity = SystemPrompt.identity("辉夜").substringBefore("\n\nPrinciples:")
         val layer = com.wangzan101.mika.core.prompt.PersonaPrompt.layer("测试人格", "先给结论。", assistant = "辉夜")!!.substringBefore("\n\nWhat the persona may change")

@@ -97,6 +97,7 @@ class VoiceAdapterRegistryTest {
             credentials: VolcRealtimeCredentials,
             systemPrompt: String,
             enablePhoneDtmf: Boolean,
+            languageTag: String?,
         ): CallRealtimeSession {
             connectError?.let { throw it }
             this.profile = profile
@@ -116,7 +117,7 @@ class VoiceAdapterRegistryTest {
     private val existingAccount = ResolvedAccount.ExistingProvider(
         provider = provider,
         credentials = VoiceCredentials(apiKey = "provider-key"),
-        headers = mapOf("User-Agent" to "Mika/test", "X-Session" to "voice-session"),
+        headers = mapOf("User-Agent" to "UNI/test", "X-Session" to "voice-session"),
         keyRevision = 0L,
     )
     private val ownedAccount = ResolvedAccount.VoiceOwned("owned-secret", VoiceCredentials(apiKey = "owned-key"))
@@ -357,7 +358,7 @@ class VoiceAdapterRegistryTest {
             val request = server.takeRequest()
             assertEquals("/v1/audio/speech", request.path)
             assertEquals("Bearer provider-key", request.getHeader("Authorization"))
-            assertEquals("Mika/test", request.getHeader("User-Agent"))
+            assertEquals("UNI/test", request.getHeader("User-Agent"))
             assertEquals("voice-session", request.getHeader("X-Session"))
             assertTrue(request.body.readUtf8().contains("\"model\":\"voice-1\""))
         } finally {
@@ -387,10 +388,38 @@ class VoiceAdapterRegistryTest {
             val request = server.takeRequest()
             assertEquals("/v1beta/models/gemini-voice:generateContent", request.path)
             assertEquals("provider-key", request.getHeader("x-goog-api-key"))
-            assertEquals("Mika/test", request.getHeader("User-Agent"))
+            assertEquals("UNI/test", request.getHeader("User-Agent"))
             val body = request.body.readUtf8()
             assertTrue(body.contains("\"responseModalities\":[\"AUDIO\"]"))
             assertTrue(body.contains("\"voiceName\":\"Kore\""))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test fun `gemini TTS and STT on a voice-owned account do not double the version path of the binding endpoint`() = runBlocking {
+        val server = MockWebServer().apply { start() }
+        try {
+            val endpoint = server.url("/v1beta").toString()
+            val wav = ByteArray(44).also {
+                "RIFF".toByteArray().copyInto(it, 0)
+                "WAVE".toByteArray().copyInto(it, 8)
+            }
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(
+                """{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/wav","data":"${Base64.getEncoder().encodeToString(wav)}"}}]}}]}""",
+            ))
+            val speak = resolved(VoiceModel("s", "gemini-voice", "Gemini", tts = TtsBinding(TtsProtocol.GeminiTts, endpoint)), ownedAccount)
+            GeminiTtsAdapter(http = OkHttpClient()).create(context, speak, TtsCapabilities(formats = setOf("wav")))
+                .synthesize(TtsRequest("hello", voice = "Kore", format = "wav"))
+            val spoken = server.takeRequest()
+            assertEquals("/v1beta/models/gemini-voice:generateContent", spoken.path)
+            assertEquals("owned-key", spoken.getHeader("x-goog-api-key"))
+
+            server.enqueue(MockResponse().setBody("""{"candidates":[{"content":{"parts":[{"text":"hello"}]}}]}"""))
+            val listen = resolved(sttModel(SttProtocol.GeminiInline, SttBinding(SttProtocol.GeminiInline, endpoint = endpoint)), ownedAccount)
+            val spec = ProviderSttAdapter(SttProtocol.GeminiInline).spec(listen) as SpeechEngineSpec.Provider
+            Transcriber(OkHttpClient()).transcribe(spec.provider, "owned-key", spec.model, spec.method, wav, null)
+            assertEquals("/v1beta/models/stt-model:generateContent", server.takeRequest().path)
         } finally {
             server.shutdown()
         }
@@ -554,15 +583,15 @@ class VoiceAdapterRegistryTest {
         }
     }
 
-    @Test fun `openAI realtime rejects unsupported endpoints during adapter creation`() {
-        val binding = RealtimeBinding(RealtimeProtocol.OpenAiRealtime, endpoint = "wss://chat.example/v1/realtime")
+    @Test fun `openAI realtime keeps a compatible custom endpoint`() {
+        val custom = "wss://token-plan.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.0-realtime-plus"
+        val binding = RealtimeBinding(RealtimeProtocol.OpenAiRealtime, endpoint = custom)
         val model = resolved(VoiceModel("rt", "realtime-1", "Realtime", realtime = binding), ownedAccount)
+        val delegate = RecordingRealtimeDelegate()
 
-        val error = assertThrows(VoiceModelError::class.java) {
-            OpenAiRealtimeAdapter(RecordingRealtimeDelegate()).create(model)
-        }
-        assertEquals(VoiceErrorCategory.INCOMPLETE_CONFIG, error.category)
-        assertTrue(error.detail.contains(OpenAiCallProtocol.ENDPOINT))
+        OpenAiRealtimeAdapter(delegate).create(model).validate(CallVoiceProfile(), "system")
+
+        assertEquals(custom, delegate.profile?.endpoint)
     }
 
     @Test fun `openAI realtime never derives its socket endpoint from an existing chat provider`() {

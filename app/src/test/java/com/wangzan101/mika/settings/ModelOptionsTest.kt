@@ -205,10 +205,14 @@ class ModelOptionsTest {
         assertEquals("2M", ModelOptions.contextLabel(2_000_000))
     }
 
-    @Test fun sameProviderKeyIgnoresTrailingSlash() {
+    @Test fun sameProviderKeyIgnoresTrailingSlashCaseAndDefaultPorts() {
         assertEquals(
             ProviderConnection.keyOf(ProviderConfig.Kind.OpenAiCompat, "https://api.deepseek.com", "DeepSeek"),
-            ProviderConnection.keyOf(ProviderConfig.Kind.OpenAiCompat, "https://api.deepseek.com/", "DeepSeek "),
+            ProviderConnection.keyOf(ProviderConfig.Kind.OpenAiCompat, "https://API.DeepSeek.com:443/", "DeepSeek "),
+        )
+        assertEquals(
+            ProviderConnection.keyOf(ProviderConfig.Kind.OpenAiCompat, "http://nas.local/v1", "Ollama"),
+            ProviderConnection.keyOf(ProviderConfig.Kind.OpenAiCompat, "HTTP://NAS.local:80/v1/", "Ollama"),
         )
         val local = ProviderConfig("3", ProviderConfig.Kind.OpenAiCompat, "http://192.168.1.5:8000/v1", "local", base)
         assertEquals("192.168.1.5", ProviderConnection.displayName(local))
@@ -240,7 +244,7 @@ class ModelOptionsTest {
         }
     }
 
-    /** 只写了 Mika 不会说的协议的模型:对话用途的选择器不列(调用必然失败),服务商详情和声音模型照样列出。 */
+    /** 只写了 UNI 不会说的协议的模型:对话用途的选择器不列(调用必然失败),服务商详情和声音模型照样列出。 */
     @Test fun unusableModelsAreHiddenFromRolePickersButShownInTheFullCatalog() {
         val p = Provider("p", "Local", ProviderConfig.Kind.OpenAiCompat, "https://local.test/v1", models = listOf(
             ListedModel("chat-model"),

@@ -5,6 +5,12 @@ import com.wangzan101.mika.i18n.tr
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.wangzan101.mika.core.agent.SpeedFlags
@@ -35,8 +41,6 @@ object DeveloperSwitches {
 
     fun experimental(flags: SpeedFlags): List<DevSwitch> = listOf(
         DevSwitch("replay", tr(R.string.dev_replay), tr(R.string.dev_replay_sub), flags.replay) { flags.copy(replay = it) },
-        DevSwitch("parallel-tasks", tr(R.string.dev_parallel), tr(R.string.dev_parallel_sub), flags.parallelTasks) { flags.copy(parallelTasks = it) },
-        DevSwitch("structured-compaction", tr(R.string.dev_compaction), tr(R.string.dev_compaction_sub), flags.structuredCompaction) { flags.copy(structuredCompaction = it) },
         DevSwitch("tables-at-birth", tr(R.string.dev_screen_tables), tr(R.string.dev_screen_tables_sub), flags.tablesAtBirth) { flags.copy(tablesAtBirth = it) },
     )
 }
@@ -76,8 +80,15 @@ fun DeveloperOptionsScreen(
     deviceFiles: Boolean = false,
     onDeviceFiles: (Boolean) -> Unit = {},
     onDeviceDirectories: (() -> Unit)? = null,
+    /** 「小应用库自检」：返回失败项，空即全过；为 null 时不显示这一行。 */
+    onMiniAppSelfTest: (suspend () -> List<String>)? = null,
+    /** 「装入样板小应用」：装好后由它打开账本；抛错时这一行显示原因。为 null 时不显示。 */
+    onInstallMiniAppSamples: (suspend () -> Unit)? = null,
     scrollState: ScrollState = rememberScrollState(),
 ) {
+    val scope = rememberCoroutineScope()
+    var selfTest by remember { mutableStateOf<String?>(null) }
+    var samples by remember { mutableStateOf<String?>(null) }
     PageScaffold(tr(R.string.settings_developer), onBack, scrollState = scrollState) {
         GroupLabel(tr(R.string.dev_speed))
         SwitchGroup(DeveloperSwitches.speed(speed), onSpeed)
@@ -89,6 +100,40 @@ fun DeveloperOptionsScreen(
             if (onDeviceDirectories != null) {
                 ListRow(null, tr(R.string.device_dirs_entry), onClick = onDeviceDirectories) { RowChevron() }
             }
+            if (onMiniAppSelfTest != null) {
+                val running = tr(R.string.dev_miniapp_selftest_running)
+                val passed = tr(R.string.dev_miniapp_selftest_passed)
+                val failed = tr(R.string.dev_miniapp_selftest_failed)
+                ListRow(
+                    null, tr(R.string.dev_miniapp_selftest), selfTest ?: tr(R.string.dev_miniapp_selftest_sub),
+                    onClick = {
+                        if (selfTest != running) {
+                            selfTest = running
+                            scope.launch {
+                                val fails = runCatching { onMiniAppSelfTest() }.getOrElse { listOf("self-test crashed: $it") }
+                                selfTest = if (fails.isEmpty()) passed else failed.format(fails.size, fails.joinToString("; "))
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("dev-miniapp-selftest"),
+                ) { RowChevron() }
+            }
+            if (onInstallMiniAppSamples != null) {
+                val running = tr(R.string.dev_miniapp_selftest_running)
+                val failed = tr(R.string.dev_miniapp_samples_failed)
+                ListRow(
+                    null, tr(R.string.dev_miniapp_samples), samples ?: tr(R.string.dev_miniapp_samples_sub),
+                    onClick = {
+                        if (samples != running) {
+                            samples = running
+                            scope.launch {
+                                samples = runCatching { onInstallMiniAppSamples() }.exceptionOrNull()?.let { failed.format(it.message ?: it.toString()) }
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("dev-miniapp-samples"),
+                ) { RowChevron() }
+            }
         }
         if (grounding != null) {
             GroupLabel(GroundingCopy.GROUP)
@@ -99,13 +144,12 @@ fun DeveloperOptionsScreen(
             }
         }
         GroupLabel(tr(R.string.dev_run_log))
-        GroupCard {
+        GroupCard(note = DEVELOPER_NOTE) {
             TraceSettingsRows()
             if (onOpenRunStats != null) {
                 ListRow(null, RunMetricsCopy.STATS_TITLE, onClick = onOpenRunStats) { RowChevron() }
             }
         }
-        FooterNote(DEVELOPER_NOTE)
     }
 }
 

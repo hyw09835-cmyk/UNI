@@ -2,7 +2,8 @@ package com.wangzan101.mika.plugin
 
 /**
  * 装一个插件前给用户看的披露:会得到哪些工具(名字 → 风险等级)与会不会改写系统提示词。
- * 插件脚本跑在 App 进程内,UI 用这份披露诚实地告诉用户它能读到对话、记忆和模型密钥。
+ * 插件脚本以 App 的身份运行([PluginScriptRunner]),UI 用这份披露如实告诉用户它能读到对话、记忆和模型密钥、能改 App 的数据和设置;
+ * 只带技能(纯文字)的插件不弹这份披露。
  */
 data class PluginDisclosure(val tools: List<Pair<String, String>>, val rewritesPrompt: Boolean)
 
@@ -22,7 +23,7 @@ val DEFAULT_PERSONA_CONF: String = """
     # prefix=先给结论,再给理由。不确定的事直接说不确定,不要绕。
     #
     # 例:去掉某句固定话术
-    # replace=You are Mika, the user's personal assistant on their phone.=>You are Mika.
+    # replace=You are UNI, the user's personal assistant on their phone.=>You are UNI.
     #
     # 例:追加一条规矩
     # suffix=回答尽量控制在三句话内,除非用户要细节。

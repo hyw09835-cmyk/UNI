@@ -19,7 +19,7 @@ import java.io.File
 
 /**
  * 音频能力的手机实现:模型调用直接用 [model];合成结果经工作区文件闸门写进 `out/audio/`;
- * 存音乐库走 [AudioExporter](MediaStore Music/Mika,不需要存储权限)。
+ * 存音乐库走 [AudioExporter](MediaStore Music/UNI,不需要存储权限)。
  */
 class AndroidAudioPort(
     private val context: Context,
@@ -27,7 +27,7 @@ class AndroidAudioPort(
     private val model: com.wangzan101.mika.core.model.TtsModel,
     override val capabilities: TtsCapabilities,
     private val onSaved: (SavedAudio) -> Unit = {},
-    private val onGenerated: (com.wangzan101.mika.core.chat.GeneratedAudio) -> Unit = {},
+    private val onGenerated: (com.wangzan101.mika.core.agent.GeneratedAudio) -> Unit = {},
     private val onSpeak: suspend (TtsResponse) -> Unit = {},
     private val defaultVoice: String? = null,
     private val defaultSpeed: Float? = null,
@@ -53,7 +53,7 @@ class AndroidAudioPort(
                 try {
                     g.write(response.bytes)
                     val path = "${SandboxPaths.WORKSPACE}/$DIRECTORY/$actual"
-                    onGenerated(com.wangzan101.mika.core.chat.GeneratedAudio(path, response.durationMs, text, System.currentTimeMillis()))
+                    onGenerated(com.wangzan101.mika.core.agent.GeneratedAudio(path, response.durationMs, text, System.currentTimeMillis()))
                     StoredAudio(path, response.bytes.size, response.mime, response.durationMs)
                 } finally {
                     g.close()

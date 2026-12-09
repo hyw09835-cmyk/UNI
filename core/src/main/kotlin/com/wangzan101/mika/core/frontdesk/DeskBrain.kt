@@ -1,5 +1,6 @@
 package com.wangzan101.mika.core.frontdesk
 
+import com.wangzan101.mika.core.agent.DeskTurn
 import com.wangzan101.mika.core.agent.Turn
 import com.wangzan101.mika.core.model.Author
 import com.wangzan101.mika.core.model.ChatModel
@@ -81,12 +82,12 @@ class LlmBrain(
     }
 
     override suspend fun lateResult(name: String, result: JsonObject, ctx: ReplyContext) {
-        addUser(lateResultNote(name, result.toString()), Author.Mika)
+        addUser(lateResultNote(name, result.toString()), Author.UNI)
         run(ctx)
     }
 
     override suspend fun notice(text: String, ctx: ReplyContext) {
-        addUser(UPDATE_PREFIX + text, Author.Mika)
+        addUser(UPDATE_PREFIX + text, Author.UNI)
         run(ctx)
     }
 
@@ -102,9 +103,11 @@ class LlmBrain(
             val latest = prior.indexOfLast { it.outcome.isNotBlank() }
             for ((i, turn) in prior.withIndex()) {
                 if (turn.userText.isNotBlank()) seeded.addText(Role.User, turn.userText, Author.User)
-                // 写回会话的结果是完整原文:最近一条带全文(用户正看着它追问),更早的截短,只要知道办成了什么
+                // 写回会话的结果是完整原文:最近一条带全文(用户正看着它追问),更早的截短,只要知道办成了什么;
+                // 截了就标出来,是一件任务的汇报时写明怎么读剩下的
                 val cap = if (i == latest) DESK_SEED_LATEST_MAX_CHARS else DESK_RESULT_MAX_CHARS
-                if (turn.outcome.isNotBlank() && seeded.isNotEmpty()) seeded.addText(Role.Assistant, turn.outcome.take(cap), Author.Mika)
+                val resultOf = turn.deskTasks.singleOrNull()?.takeIf { turn.status == DeskTurn.REPORT_STATUS }
+                if (turn.outcome.isNotBlank() && seeded.isNotEmpty()) seeded.addText(Role.Assistant, clipForDesk(turn.outcome, cap, resultOf), Author.UNI)
             }
             seeded.forEach(::add)
         }
@@ -124,7 +127,7 @@ class LlmBrain(
     override fun remember(assistantText: String) {
         synchronized(lock) {
             if (history.isEmpty()) opening.append(assistantText).append('\n')
-            else history += Message(Role.Assistant, listOf(Part.Text(assistantText)), Author.Mika)
+            else history += Message(Role.Assistant, listOf(Part.Text(assistantText)), Author.UNI)
         }
     }
 
@@ -132,7 +135,7 @@ class LlmBrain(
         repeat(maxToolRounds) { round ->
             val reply = complete(ctx, step = round + 1)
             val calls = reply.filterIsInstance<Part.ToolCall>()
-            add(Message(Role.Assistant, reply.filterNot { it is Part.Thinking }.ifEmpty { listOf(Part.Text("")) }, Author.Mika))
+            add(Message(Role.Assistant, reply.filterNot { it is Part.Thinking }.ifEmpty { listOf(Part.Text("")) }, Author.UNI))
             if (calls.isEmpty()) return
             val results = mutableListOf<Part>()
             try {
@@ -148,7 +151,7 @@ class LlmBrain(
                     calls.filter { it.id !in answered }.forEach {
                         results += Part.ToolResult(it.id, """{"status":"interrupted"}""", isError = true)
                     }
-                    add(Message(Role.Tool, results, Author.Mika))
+                    add(Message(Role.Tool, results, Author.UNI))
                 }
             }
         }
@@ -162,7 +165,7 @@ class LlmBrain(
         val messages = background?.let { source ->
             val lastUserText = past.lastOrNull { it.role == Role.User && it.author == Author.User }
                 ?.parts?.filterIsInstance<Part.Text>()?.joinToString("") { it.text }.orEmpty()
-            renderBackground(source, lastUserText)?.let { past + Message(Role.User, listOf(Part.Text(BACKGROUND_PREFIX + it)), Author.Mika, uncached = true) }
+            renderBackground(source, lastUserText)?.let { past + Message(Role.User, listOf(Part.Text(BACKGROUND_PREFIX + it)), Author.UNI, uncached = true) }
         } ?: past
         val requestContext: CoroutineContext =
             if (recordRequest && currentCoroutineContext()[ConversationMeter] != null) ConversationMeter.MainRequest(step)

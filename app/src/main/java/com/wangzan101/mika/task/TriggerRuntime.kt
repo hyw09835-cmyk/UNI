@@ -29,6 +29,7 @@ import com.wangzan101.mika.core.trigger.afterCheck
 import com.wangzan101.mika.core.trigger.conditionCheckGoal
 import com.wangzan101.mika.core.trigger.revertFire
 import com.wangzan101.mika.core.run.PauseFlag
+import com.wangzan101.mika.core.run.StoredRun
 import com.wangzan101.mika.settings.FeatureFlags
 import com.wangzan101.mika.settings.MikaPause
 import java.io.File
@@ -83,7 +84,7 @@ object TriggerRuntime {
     }
 
     @Synchronized fun rearm(context: Context) {
-        if (FeatureFlags.get(context).quitRequested()) arm(context, null)
+        if (FeatureFlags.get(context).schedulesSuspended()) arm(context, null)
         else engine(context, store(context)).rearm(System.currentTimeMillis())
     }
 
@@ -92,9 +93,14 @@ object TriggerRuntime {
 
     @Synchronized fun fire(context: Context) {
         // 已发出的广播可能晚于退出到达:不要认领时段,也不要发提醒,重新打开后仍可按原账本恢复
-        if (FeatureFlags.get(context).quitRequested()) {
-            arm(context, null)
-            return
+        val flags = FeatureFlags.get(context)
+        if (flags.quitRequested()) {
+            if (!flags.quitKeepsSchedules()) {
+                arm(context, null)
+                return
+            }
+            // 定时任务跑完后自动退出的:下一个定时任务到点,UNI 自己恢复再开跑
+            com.wangzan101.mika.MikaQuit.resumeForSchedule(context)
         }
         engine(context, store(context)).fire(System.currentTimeMillis())
     }
@@ -171,7 +177,7 @@ object TriggerRuntime {
             return
         }
         store.mark(window.key, TriggerWindowState.ActionDispatched)
-        try { TaskService.startTrigger(context, goal, threadId, key, null, null) }
+        try { TaskService.startTrigger(context, goal, threadId, key, null, null, trigger.preauthorizedCallNumber, trigger.miniappId, trigger.miniappFeed, trigger.channelPeer) }
         catch (e: Exception) { reportStartFailure(context, store, trigger, window.key, e, before = trigger) }
     }
 
@@ -213,7 +219,8 @@ object TriggerRuntime {
         try {
             if (trigger.reminderText != null) deliverReminder(context, store, trigger, window.key)
             else TaskService.startTrigger(context, trigger.goal, trigger.threadId, window.key,
-                trigger.conditionCheckGoal(ZoneId.systemDefault()), trigger.conditionGoal)
+                trigger.conditionCheckGoal(ZoneId.systemDefault()), trigger.conditionGoal, trigger.preauthorizedCallNumber, trigger.miniappId, trigger.miniappFeed,
+                trigger.channelPeer)
             store.mark(window.key, TriggerWindowState.Dispatched)
         } catch (e: Exception) {
             reportStartFailure(context, store, trigger, window.key, e)
@@ -254,7 +261,8 @@ object TriggerRuntime {
         paused = MikaPause.get(context)) { trigger, window ->
             if (trigger.reminderText != null) deliverReminder(context, store, trigger, window.key)
             else try { TaskService.startTrigger(context, trigger.goal, trigger.threadId, window.key,
-                    trigger.conditionCheckGoal(ZoneId.systemDefault()), trigger.conditionGoal) }
+                    trigger.conditionCheckGoal(ZoneId.systemDefault()), trigger.conditionGoal, trigger.preauthorizedCallNumber,
+                    trigger.miniappId, trigger.miniappFeed, trigger.channelPeer) }
                 catch (e: Exception) { reportStartFailure(context, store, trigger, window.key, e); throw e }
         }
 
@@ -266,6 +274,8 @@ object TriggerRuntime {
             conversations.append(trigger.threadId, Turn(trigger.goal, text, "succeeded", runId = runId))
         }
         notifyLocal(context, trigger.threadId, key, tr(R.string.trigger_reminder), text)
+        // 机主绑定了消息渠道时提醒也推过去:优先建这条提醒的渠道,否则默认渠道;没绑定只留本机通知
+        com.wangzan101.mika.channel.pushToOwnerChannel(context, "reminder:$key", text, trigger.channelPeer)
         store.mark(key, TriggerWindowState.Delivered)
         store.retireDeliveredOneShots()
     }
@@ -292,10 +302,8 @@ object TriggerRuntime {
     private fun reportUncertain(context: Context, trigger: TriggerDefinition, key: String) {
         val message = tr(R.string.trigger_interrupted_body)
         val conversations = ConversationStore.shared(context)
-        val runId = "schedule-uncertain:$key"
-        if (conversations.turns(trigger.threadId).none { it.runId == runId }) {
-            conversations.append(trigger.threadId, Turn(trigger.goal, message, "unverified", runId = runId))
-        }
+        val runs = (context.applicationContext as MikaApp).runStore.all()
+        writeUncertainTurn(runs, conversations, trigger.threadId, trigger.goal, message, key)
         notifyLocal(context, trigger.threadId, key, tr(R.string.trigger_unconfirmed), message)
     }
 
@@ -321,7 +329,7 @@ object TriggerRuntime {
         val intent = Intent(context, TriggerAlarmReceiver::class.java).setAction(ACTION)
         val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         alarms.cancel(pending)
-        val at = atMs?.takeUnless { FeatureFlags.get(context).quitRequested() }
+        val at = atMs?.takeUnless { FeatureFlags.get(context).schedulesSuspended() }
         if (at != null) {
             if (canScheduleExactly(context)) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
             else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
@@ -332,6 +340,25 @@ object TriggerRuntime {
     private const val PREFS = "triggers"
     private const val PROMPTED = "exact_alarm_prompted"
     private const val KEY_DEVICE_ZONE = "device_timezone"
+}
+
+/**
+ * 把定时运行「结果不明」写进对话,带上这次运行创建时的对话代次(见 [StoredRun.epoch]):
+ * 对话在运行期间被删过时代次已经加一,这次补写会被 [ConversationStore.append] 丢弃,不把已删的对话写回来。
+ * 账本里没有这次运行(旧版本留下的记录)时为 null,和以前一样照写;已经有这条提示的不重复写。
+ */
+internal fun writeUncertainTurn(
+    runs: List<StoredRun>,
+    conversations: ConversationStore,
+    threadId: String,
+    goal: String,
+    message: String,
+    key: String,
+) {
+    val runId = "schedule-uncertain:$key"
+    if (conversations.turns(threadId).any { it.runId == runId }) return
+    val epoch = runs.lastOrNull { it.triggerWindowKey == key }?.epoch
+    conversations.append(threadId, Turn(goal, message, "unverified", runId = runId), runEpoch = epoch)
 }
 
 /** 准时闹钟权限的引导:没开时只主动提醒一次,之后在定时任务页一直写明。 */

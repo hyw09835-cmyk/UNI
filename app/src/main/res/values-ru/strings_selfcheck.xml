@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="selfcheck_title">Проверка совместимости</string>
-    <string name="selfcheck_row_sub">Узнайте, что работает на этом телефоне, и сообщите об этом</string>
     <string name="selfcheck_intro">Занимает около минуты. Другие приложения не затрагиваются, настройки не меняются, сеть не используется. Пока идёт проверка, оставайтесь на этой странице.</string>
     <string name="selfcheck_start">Начать</string>
     <string name="selfcheck_again">Запустить снова</string>
@@ -50,6 +49,7 @@
     <string name="selfcheck_advice_battery">Расход батареи ограничен, поэтому UNI может быть остановлена в фоне. Это можно снять в разделе «Восстановление и ремонт».</string>
     <string name="selfcheck_advice_setup">Встроенный помощник не работает. Завершите настройку в разделе «Настройки» › «Управление телефоном» и запустите проверку снова.</string>
     <string name="selfcheck_advice_display">Не удалось создать виртуальный экран UNI. Подключите помощника заново и повторите попытку; если не помогло, сообщите об этом.</string>
+    <string name="selfcheck_advice_root_helper">Помощник UNI работает от root, а Android не разрешает root создавать виртуальные экраны. Запустите Shizuku через беспроводную отладку, а не через root, или в UNI выберите «Транспорт Shell» → «Беспроводная отладка».</string>
     <string name="selfcheck_advice_focus">У виртуального экрана UNI нет собственного фокуса, поэтому ваш экран может ненадолго терять фокус ввода, пока UNI работает. Всё остальное работает.</string>
     <string name="selfcheck_advice_launch">Страница не открылась на виртуальном экране UNI. Сообщите об этом.</string>
     <string name="selfcheck_advice_on_main">Системные настройки открылись на вашем экране, а не на виртуальном экране UNI. Сообщите об этом.</string>
@@ -57,6 +57,7 @@
     <string name="selfcheck_advice_read">Не удалось прочитать элементы страницы. Выключите и снова включите специальные возможности для UNI, затем запустите проверку снова.</string>
     <string name="selfcheck_advice_blank">Изображение виртуального экрана полностью чёрное или пустое. Сообщите об этом.</string>
     <string name="selfcheck_advice_action">Некоторые действия не сработали (см. отчёт). Сообщите об этом.</string>
+    <string name="selfcheck_advice_key_denied">Android отклонил нажатия клавиш UNI (например, «Назад»): у встроенного помощника нет разрешения на ввод клавиш на этом телефоне.</string>
     <string name="selfcheck_advice_frames">Через некоторое время виртуальный экран перестаёт обновляться, из-за чего задачи могут зависать. Сообщите об этом.</string>
     <string name="selfcheck_advice_main">Во время проверки ваш экран изменился. Если вы оставались на этой странице, сообщите об этом.</string>
     <string name="selfcheck_advice_no_webview">В этой системе нет пригодного WebView, поэтому встроенный браузер работать не может. Установите или обновите системный компонент WebView.</string>

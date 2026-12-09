@@ -81,6 +81,38 @@ fun drawerSelectableIds(
     if (archivedView) archived.mapNotNull { it.id }.toSet()
     else (sections.running + sections.pinned + sections.recent + sections.projects.flatMap { it.rows }).mapNotNull { it.id }.toSet()
 
+internal const val DRAWER_END_KEY = "end"
+
+/** 普通侧栏列表最上面一项的键;没有内容时只剩末尾占位。 */
+internal fun drawerNormalFirstKey(
+    sections: DrawerSections,
+    showProjectsSection: Boolean,
+    hasArchiveEntry: Boolean = false,
+): String = when {
+    sections.running.isNotEmpty() -> "h-running"
+    showProjectsSection -> "h-projects"
+    sections.pinned.isNotEmpty() -> "h-pinned"
+    sections.recent.isNotEmpty() -> "h-recent"
+    hasArchiveEntry -> "archive-entry"
+    else -> DRAWER_END_KEY
+}
+
+/**
+ * 普通列表顶部段键变化时是否该回到顶上:
+ * 首次进入或从状态恢复时不强行回顶;从空列表首次加载出内容时必须回顶,避免按末尾占位键跳到底部;
+ * 原本停在旧首项最顶上、而新段插在它前面时也回顶把新段露出来,已经往下翻则保持当前位置。
+ */
+internal fun shouldResetDrawerScrollToTop(
+    previousFirstKey: String?,
+    currentFirstKey: String,
+    firstVisibleKey: Any?,
+    firstVisibleScrollOffset: Int,
+): Boolean {
+    if (previousFirstKey == null || previousFirstKey == currentFirstKey) return false
+    if (previousFirstKey == DRAWER_END_KEY) return true
+    return firstVisibleKey == previousFirstKey && firstVisibleScrollOffset == 0
+}
+
 /** 搜索候选:删掉的当场不搜;再按归档状态筛,全部时归档的也搜(结果行带归档标记)。 */
 internal fun drawerSearchCandidates(
     all: List<ConversationSummary>,
@@ -114,14 +146,12 @@ data class CurrentConversation(val id: String?, val running: Boolean, val title:
  * 侧栏的三段:「进行中」是当前对话(有任务时)和别的有任务在跑的对话;「置顶」是其余置顶了的对话,最近置顶的在前;
  * 「最近」是剩下的对话,最近改过的在前。每个对话只出现在一段里:置顶的对话有任务在跑时列在进行中(带图钉),跑完回到置顶。
  * 归档的对话不进置顶和最近,但仍然在跑任务时列在进行中;当前正在看的那个即使归档了也留着,方便知道自己在哪。
- * [canSwitch] 为假(任务进行中、没开并行)时只有当前对话可点。
  */
 fun drawerSections(
     all: List<ConversationSummary>,
     current: CurrentConversation,
     others: List<String>,
     otherTitle: (String) -> String?,
-    canSwitch: Boolean,
     now: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     projects: List<Project> = emptyList(),
@@ -141,12 +171,12 @@ fun drawerSections(
         others.filter { it != current.id }.distinct().forEach { id ->
             val title = (byId[id]?.title ?: otherTitle(id))?.let(ChatCopy::plainTitle)?.ifBlank { null } ?: tr(R.string.drawer_running_task)
             val pid = projectOf(id)
-            add(DrawerConversation(id, title, tr(R.string.drawer_running), running = true, current = false, enabled = canSwitch, time = timeOf(id), pinned = pinned(id), site = byId[id]?.page?.host, branch = byId[id]?.branchOf != null, archived = archived(id), saved = saved(id), projectId = pid, projectName = pid?.let(projectNames::get)))
+            add(DrawerConversation(id, title, tr(R.string.drawer_running), running = true, current = false, enabled = true, time = timeOf(id), pinned = pinned(id), site = byId[id]?.page?.host, branch = byId[id]?.branchOf != null, archived = archived(id), saved = saved(id), projectId = pid, projectName = pid?.let(projectNames::get)))
         }
     }
     val runningIds = running.mapNotNull { it.id }.toSet()
     fun entry(s: ConversationSummary): DrawerConversation =
-        drawerEntry(s, current.id, canSwitch, running = s.id in runningIds, time = timeOf(s.id), projectName = s.projectId?.let(projectNames::get))
+        drawerEntry(s, current.id, running = s.id in runningIds, time = timeOf(s.id), projectName = s.projectId?.let(projectNames::get))
     // 归档的对话不在主列表里;当前正在看的那个例外,不然打开归档对话后不知道自己在哪
     val rest = all.filter { it.id !in runningIds && (it.archivedAt == null || it.id == current.id) }
     val grouped = rest.filter { it.projectId != null && it.projectId in projectNames }.groupBy { it.projectId!! }
@@ -166,7 +196,6 @@ fun drawerSections(
 internal fun drawerEntry(
     s: ConversationSummary,
     currentId: String?,
-    canSwitch: Boolean,
     running: Boolean,
     time: String,
     subtitle: String = "",
@@ -175,7 +204,7 @@ internal fun drawerEntry(
 ): DrawerConversation {
     val isCurrent = s.id == currentId
     return DrawerConversation(
-        s.id, ChatCopy.plainTitle(s.title), subtitle, running, isCurrent, canSwitch || isCurrent, time,
+        s.id, ChatCopy.plainTitle(s.title), subtitle, running, isCurrent, true, time,
         pinned = s.pinnedAt != null, site = s.page?.host, branch = s.branchOf != null,
         archived = s.archivedAt != null, saved = s.updatedAt != 0L, archivedAt = s.archivedAt, target = target,
         projectId = s.projectId, projectName = projectName,

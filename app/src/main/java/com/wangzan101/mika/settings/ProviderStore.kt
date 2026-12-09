@@ -57,7 +57,7 @@ class ProviderStore(
     /** 每次请求前实时查询这家当前本地日的已报告 Token；默认不启用每日限制。 */
     internal val dailyUsage: (String) -> Long = { 0L },
     internal val newId: () -> String = { UUID.randomUUID().toString() },
-    /** 发给模型服务的 User-Agent;App 给 `Mika/<版本>`。 */
+    /** 发给模型服务的 User-Agent;App 给 `UNI/<版本>`。 */
     internal val userAgent: String = "UNI",
     /** 列模型:接口类型、地址、Key、每个请求都带的头。 */
     internal val modelLister: suspend (ProviderConfig.Kind, String, String?, Map<String, String>) -> ModelListResult = ::listAvailable,
@@ -138,6 +138,8 @@ class ProviderStore(
             val apiKey: String,
             val model: String,
             val sessionHeader: String?,
+            /** 这把密钥出自哪家服务商:搜索接地按它的密钥池轮换。 */
+            val providerId: String,
         ) : GroundingTarget
 
         class Unsupported(override val providerName: String) : GroundingTarget
@@ -188,7 +190,7 @@ class ProviderStore(
         internal const val USE_NONE = "none"
 
         // 连服务商的客户端都经 NetProxy 建:走设置 › 网络代理,本机、局域网地址(本地模型)直连
-        internal val http by lazy { NetProxy.shared.client(OkHttpClient.Builder().readTimeout(120, TimeUnit.SECONDS)) }
+        internal val http by lazy { NetProxy.shared.client(OkHttpClient.Builder().readTimeout(DEFAULT_MODEL_READ_TIMEOUT_SECONDS.toLong(), TimeUnit.SECONDS)) }
 
         /** 和对话模型共用的连接池;同一服务商的其他请求(如语音转写)也用它。 */
         val modelHttp: OkHttpClient get() = http

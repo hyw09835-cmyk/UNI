@@ -76,7 +76,6 @@ class ProjectDrawerUiTest {
 
     private fun vm(
         projectImpact: ProjectDeleteImpact = ProjectDeleteImpact(conversations = 0, runningTasks = 0, schedules = 0),
-        parallel: Boolean = false,
     ) = ChatViewModel(
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         MutableStateFlow(TaskState.Idle),
@@ -86,7 +85,6 @@ class ProjectDrawerUiTest {
         deletionImpact = { DeleteImpact(runningTask = false, schedules = 0) },
         removeConversation = { store.delete(it) },
         branchTitle = { "$it · 分支" },
-        parallelFlag = { parallel },
         sandboxReady = MutableStateFlow(false),
         io = Dispatchers.Main.immediate,
         projectStore = projects,
@@ -115,26 +113,26 @@ class ProjectDrawerUiTest {
     }
 
     @Test fun createProjectShowsPillAndSupportsQuickNewChatFromHeader() {
-        val vm = vm(parallel = true)
+        val vm = vm()
         show(vm, drawerOpen = true)
 
         compose.onNodeWithTag("drawer-new-project").performClick()
-        compose.onNodeWithTag("project-name-field").performTextReplacement("Mika 研发")
+        compose.onNodeWithTag("project-name-field").performTextReplacement("UNI 研发")
         compose.onNodeWithTag("confirm-create-project").performClick()
         compose.waitForIdle()
 
         val created = projects.projects.value.single()
-        assertEquals("Mika 研发", created.name)
+        assertEquals("UNI 研发", created.name)
         assertEquals(created.id, vm.ui.value.projectId)
-        compose.onNode(hasText("Mika 研发") and hasAnyAncestor(hasTestTag("chat-project-pill"))).assertIsDisplayed()
+        compose.onNode(hasText("UNI 研发") and hasAnyAncestor(hasTestTag("chat-project-pill"))).assertIsDisplayed()
 
         compose.onNodeWithContentDescription("菜单").performClick()
-        compose.onNode(hasTestTag("project-header") and hasText("Mika 研发")).assertExists()
+        compose.onNode(hasTestTag("project-header") and hasText("UNI 研发")).assertExists()
         compose.onNode(hasTestTag("project-new-chat") and hasAnyAncestor(hasTestTag("drawer"))).performClick()
         compose.waitForIdle()
 
         assertEquals(created.id, vm.ui.value.projectId)
-        compose.onNode(hasText("Mika 研发") and hasAnyAncestor(hasTestTag("chat-project-pill"))).assertIsDisplayed()
+        compose.onNode(hasText("UNI 研发") and hasAnyAncestor(hasTestTag("chat-project-pill"))).assertIsDisplayed()
     }
 
     @Test fun collapseRenameAndDeleteProjectRemoveMembersOnly() {

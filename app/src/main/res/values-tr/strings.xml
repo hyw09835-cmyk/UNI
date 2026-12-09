@@ -51,7 +51,6 @@
     <string name="ok_got_it">Anladım</string>
     <string name="cancel">İptal</string>
     <string name="model_reasoning_title">Düşünme çabası · %1$s</string>
-    <string name="model_reasoning_value">Düşünme çabası: %1$s</string>
     <string name="model_reasoning_note">Daha yüksek çaba zor görevlerde yardımcı olabilir, ancak daha uzun sürebilir ve daha fazla token kullanabilir. Varsayılan, kararı sağlayıcıya bırakır.</string>
     <string name="model_reasoning_unknown">Bu sağlayıcı kullanılabilir düzeyleri listelemedi. Desteklenmeyen bir seçim görevlerin başarısız olmasına neden olabilir; böyle olursa Varsayılan\'ı seçin.</string>
     <string name="model_reasoning_unavailable">Sağlayıcı artık kayıtlı düzeyi listelemiyor. Varsayılan\'ı veya başka bir düzeyi seçin.</string>
@@ -67,7 +66,7 @@
     <string name="speech_doubao_provider">Volcengine · konuşma tanıma</string>
     <string name="speech_doubao_model">Doubao akışlı ASR 2.0</string>
     <string name="speech_doubao_note">Volcengine · ayrı konuşma kimlik bilgileri</string>
-    <string name="speech_doubao_missing">Doubao konuşma kimlik bilgilerini Ayarlar › Model › Konuşmadan yazıya bölümünde yapılandırın.</string>
+    <string name="speech_doubao_missing">Doubao konuşma kimlik bilgilerini Ayarlar › Model › Sesle giriş bölümünde yapılandırın.</string>
     <string name="speech_doubao_new">Yeni konsol</string>
     <string name="speech_doubao_legacy">Eski konsol</string>
     <string name="speech_doubao_enter_app">Konuşma uygulama kimliği</string>
@@ -103,7 +102,7 @@
     <string name="speech_bailian_model_label">Model</string>
     <string name="speech_bailian_other_model">Diğer</string>
     <string name="speech_bailian_privacy">Kaydetme, ses göndermeden anahtarı bir kez denetlemek için bağlanır. Konuşmak için basılı tutarken ses Alibaba Cloud\'a gider ve süreye göre ücretlendirilir. Anahtar bu telefonda şifrelenir.</string>
-    <string name="speech_bailian_missing">Bailian API anahtarını Ayarlar › Model › Konuşmadan yazıya bölümünde ayarlayın.</string>
+    <string name="speech_bailian_missing">Bailian API anahtarını Ayarlar › Model › Sesle giriş bölümünde ayarlayın.</string>
     <string name="speech_bailian_remove">Kayıtlı API anahtarını kaldır</string>
     <string name="speech_live_save">Bağlan ve kullan</string>
     <string name="speech_live_testing">Bağlanıyor…</string>
@@ -168,6 +167,10 @@
     <string name="drawer_project_delete_title">Bu proje silinsin mi?</string>
     <string name="drawer_project_delete_body">"%1$s" içindeki tüm sohbetler ve paylaşılan çalışma alanı dosyaları silinir ve geri alınamaz.</string>
     <string name="drawer_project_actions">Proje işlemleri</string>
+    <string name="drawer_project_env">Ortam değişkenleri</string>
+    <string name="drawer_project_env_title">Ortam değişkenleri · %1$s</string>
+    <string name="drawer_project_env_hint">Her satıra bir AD=değer yazın. Bu projede çalışan her komut, sohbetlerinden başlatılan görevler ve alt görevler dahil, bunları alır. Bu telefonda şifreli saklanır.</string>
+    <string name="drawer_project_env_invalid">%1$s. satır geçersiz: AD=değer biçimini kullanın; adlar yalnızca harf, rakam ve _ içerebilir, PATH, HOME, proxy gibi yerleşik adlar olamaz.</string>
     <string name="chat_project_shared">Proje</string>
     <string name="desk_report_line">%1$s: %2$s</string>
     <string name="desk_report_started">Başladı</string>

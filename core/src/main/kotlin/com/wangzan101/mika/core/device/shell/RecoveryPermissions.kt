@@ -20,7 +20,7 @@ fun interface ShellCommandRunner {
 }
 
 /**
- * 手机操作的几项能力:默认打开(连接可用时 Mika 自己补上),都能在设置里关掉,解除配对时一并收回。
+ * 手机操作的几项能力:默认打开(连接可用时 UNI 自己补上),都能在设置里关掉,解除配对时一并收回。
  * [RestoreAfterReboot] 和 [AutoWirelessDebugging] 用的是同一份修改系统设置的授权(都只用来打开无线调试),
  * 两项都关掉才收回。
  */
@@ -34,7 +34,7 @@ enum class RecoveryCapability {
 }
 
 /**
- * 每项能力的两件事分开记:[applied] 是 Mika 已经替用户在系统里打开、此刻有效的;
+ * 每项能力的两件事分开记:[applied] 是 UNI 已经替用户在系统里打开、此刻有效的;
  * [declined] 是用户亲手关掉的,之后不再自动打开。两边都没有的就是「没动过」,按默认打开。
  */
 data class RecoveryConsent(
@@ -63,6 +63,7 @@ sealed interface PermissionResult {
     data object Done : PermissionResult
     /** 手机操作还没设置好,没有能用的连接。 */
     data object NoRunner : PermissionResult
+    /** [detail] 是系统给的原因(哪条命令、系统怎么说),一路带到设置页和诊断信息里。 */
     data class Failed(val detail: String) : PermissionResult
 }
 
@@ -94,6 +95,16 @@ object PermissionCommands {
 
     fun exitCode(output: String): Int? =
         output.lineSequence().map { it.trim() }.lastOrNull { it.startsWith(EXIT_MARK) }?.removePrefix(EXIT_MARK)?.toIntOrNull()
+
+    /**
+     * 命令失败时给人看的原因:去掉退出码标记和 Java 调用栈(pm 失败时会把整段栈打出来),剩下的几行连成一行;
+     * 什么都没说时报退出码。
+     */
+    fun reason(output: String): String =
+        output.lineSequence().map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith(EXIT_MARK) && !it.startsWith("at ") && !it.startsWith("... ") }
+            .joinToString(" ")
+            .ifEmpty { "exit ${exitCode(output)}" }
 }
 
 /** `enabled_accessibility_services` 是冒号分隔的组件名;组件名有「包名/.类名」和「包名/完整类名」两种写法。 */
@@ -133,14 +144,14 @@ class RecoveryPermissions(
     private val runner: () -> ShellCommandRunner?,
     private val store: RecoveryConsentStore,
     private val packageName: String,
-    /** 用户暂停了 Mika(读持久化的暂停标记):暂停期间不自动打开任何一项,也不把无障碍加回去。 */
+    /** 用户暂停了 UNI(读持久化的暂停标记):暂停期间不自动打开任何一项,也不把无障碍加回去。 */
     private val paused: () -> Boolean = { false },
 ) {
     private val lock = Mutex()
-    private val _autoFailed = MutableStateFlow<Set<RecoveryCapability>>(emptySet())
+    private val _autoFailed = MutableStateFlow<Map<RecoveryCapability, String>>(emptyMap())
 
-    /** 自动补上时没成功的几项(不打扰用户,只在设置页那一项下面说一句);之后成功了就去掉。 */
-    val autoFailed: StateFlow<Set<RecoveryCapability>> = _autoFailed.asStateFlow()
+    /** 自动补上时没成功的几项和系统给的原因(不打扰用户,只在设置页那一项下面说一句);之后成功了就去掉。 */
+    val autoFailed: StateFlow<Map<RecoveryCapability, String>> = _autoFailed.asStateFlow()
 
     /** 用户拨开关:打开直接执行,不再确认;关掉马上收回,并记下「用户亲手关掉」。 */
     suspend fun set(capability: RecoveryCapability, on: Boolean): PermissionResult = lock.withLock {
@@ -175,7 +186,7 @@ class RecoveryPermissions(
             val r = run(shell, listOf(c), on = true)
             if (r == PermissionResult.Done) store.save(store.consent.value.withApplied(c, true))
             else if (failure == null) failure = r
-            _autoFailed.update { if (r == PermissionResult.Done) it - c else it + c }
+            _autoFailed.update { if (r is PermissionResult.Failed) it + (c to r.detail) else it - c }
         }
         failure ?: PermissionResult.Done
     }
@@ -188,7 +199,7 @@ class RecoveryPermissions(
     }
 
     /**
-     * 解除配对时用:收回 Mika 在这里打开过的每一项,外加修改系统设置的授权(无论记录如何都收一次,收不存在的授权无害)。
+     * 解除配对时用:收回 UNI 在这里打开过的每一项,外加修改系统设置的授权(无论记录如何都收一次,收不存在的授权无害)。
      * 用户自己在系统里开的无障碍或白名单不是这里给的,不动。「已生效」无论成败都清空:配对没了,这些能力也不再生效;
      * 用户的选择留着:再配对时没关掉的几项照样自动打开,亲手关掉的仍然关着。
      */
@@ -197,15 +208,15 @@ class RecoveryPermissions(
         // 修改系统设置的授权两项共用,收一次就够:只留 RestoreAfterReboot 那一条
         val granted = now.applied.filterNot { it.writesSecureSettings }.toSet() + RecoveryCapability.RestoreAfterReboot
         store.save(now.copy(applied = emptySet()))
-        _autoFailed.value = emptySet()
+        _autoFailed.value = emptyMap()
         val shell = runner() ?: return@withLock PermissionResult.NoRunner
         run(shell, granted.toList(), on = false)
     }
 
     /**
-     * 让 Mika 的无障碍服务重新运行起来(服务没在运行时用,见 [AccessibilityRepair]),别的服务一个不动:
-     * 列表里没有 Mika 就直接加上;有却没绑定,就先去掉,等 [gapMs] 让系统处理完,再重读列表加回去。
-     * 去掉之后一定会加回去,中途被取消也一样,免得把服务留在关着的状态(只有这期间用户暂停了 Mika 才不加回);加回失败时写回原来的列表,仍报失败。不改 [RecoveryConsent]:这不是打开或收回能力。
+     * 让 UNI 的无障碍服务重新运行起来(服务没在运行时用,见 [AccessibilityRepair]),别的服务一个不动:
+     * 列表里没有 UNI 就直接加上;有却没绑定,就先去掉,等 [gapMs] 让系统处理完,再重读列表加回去。
+     * 去掉之后一定会加回去,中途被取消也一样,免得把服务留在关着的状态(只有这期间用户暂停了 UNI 才不加回);加回失败时写回原来的列表,仍报失败。不改 [RecoveryConsent]:这不是打开或收回能力。
      */
     suspend fun restartAccessibility(gapMs: Long): PermissionResult = lock.withLock {
         if (paused()) return@withLock PermissionResult.Failed(PAUSED)
@@ -219,13 +230,13 @@ class RecoveryPermissions(
             if (removed != PermissionResult.Done) return@withLock removed
             withContext(NonCancellable) {
                 delay(gapMs)
-                // 去掉之后、加回之前用户暂停了 Mika:不加回,暂停本来就要无障碍关着
+                // 去掉之后、加回之前用户暂停了 UNI:不加回,暂停本来就要无障碍关着
                 if (paused()) return@withContext PermissionResult.Failed(PAUSED)
                 val now = shell.exec(PermissionCommands.READ_ACCESSIBILITY)
                 val back = runAll(shell, PermissionCommands.writeAccessibility(AccessibilityList.with(now, me)))
-                // 加回失败时把原来的列表(连同总开关)写回:宁可回到「有却没绑定」,也不让 Mika 从列表里消失;
+                // 加回失败时把原来的列表(连同总开关)写回:宁可回到「有却没绑定」,也不让 UNI 从列表里消失;
                 // 写回只是兜底,这次仍按加回失败报
-                // (读到的原样带着换行;它本来就有 Mika,with 只把它整理成干净的列表,内容不变)
+                // (读到的原样带着换行;它本来就有 UNI,with 只把它整理成干净的列表,内容不变)
                 if (back != PermissionResult.Done) runCatching { runAll(shell, PermissionCommands.writeAccessibility(AccessibilityList.with(current, me))) }
                 back
             }
@@ -275,7 +286,7 @@ class RecoveryPermissions(
     private suspend fun runAll(shell: ShellCommandRunner, commands: List<String>): PermissionResult {
         for (cmd in commands) {
             val out = shell.exec(PermissionCommands.checked(cmd))
-            if (PermissionCommands.exitCode(out) != 0) return PermissionResult.Failed("$cmd: ${out.trim()}")
+            if (PermissionCommands.exitCode(out) != 0) return PermissionResult.Failed("$cmd: ${PermissionCommands.reason(out)}")
         }
         return PermissionResult.Done
     }

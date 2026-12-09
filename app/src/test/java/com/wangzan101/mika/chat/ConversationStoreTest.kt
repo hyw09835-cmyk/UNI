@@ -7,7 +7,7 @@ import com.wangzan101.mika.core.run.record.RunMetricsStore
 import com.wangzan101.mika.core.model.usage.ConversationUsage
 import com.wangzan101.mika.core.model.usage.RequestComposition
 import com.wangzan101.mika.core.agent.Turn
-import com.wangzan101.mika.core.chat.GeneratedAudio
+import com.wangzan101.mika.core.agent.GeneratedAudio
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
@@ -81,6 +81,30 @@ class ConversationStoreTest {
         store.append("c2", Turn("查天气", "晴", "succeeded"))
         store.setDeskParent("c2", "never-saved")
         assertTrue("c2" in ConversationStore(dir).list().map { it.id })
+    }
+
+    // 前台对话派活开的子对话:存下来了、没删掉的才算;别的前台对话的、没存下来的不算。删前台对话不连带删它们,确认框照这个写
+    @Test fun deskChildrenListsSavedChildrenOfThatParent() {
+        val dir = tmp.newFolder()
+        val store = ConversationStore(dir)
+        store.append("p", Turn("帮我订票", "在办", "desk"))
+        store.append("c1", Turn("订明早的票", "订好了", "succeeded"))
+        store.append("c2", Turn("查车次", "查到了", "succeeded"))
+        store.append("x", Turn("别的", "好", "succeeded"))
+        store.setDeskParent("c1", "p")
+        store.setDeskParent("c2", "p")
+        store.setDeskParent("x", "q")
+        store.setDeskParent("unsaved", "p")
+        assertEquals(setOf("c1", "c2"), store.deskChildren("p").toSet())
+        assertEquals(setOf("c1", "c2"), ConversationStore(dir).deskChildren("p").toSet())
+        assertEquals(listOf("x"), store.deskChildren("q"))
+        assertEquals(emptyList<String>(), store.deskChildren("c1"))
+        assertEquals(emptyList<String>(), store.deskChildren(""))
+        store.delete("c2")
+        assertEquals(listOf("c1"), store.deskChildren("p"))
+        // 删掉前台对话:子对话留着,回到列表里
+        store.delete("p")
+        assertTrue("c1" in store.list().map { it.id })
     }
 
     @Test fun failedFileDeletionKeepsHistoryAndAllowsRetry() {
@@ -164,9 +188,27 @@ class ConversationStoreTest {
         store.append("c", Turn("二", "乙", "succeeded", atMs = 42L))
         now = 3_000L
         store.append("c", Turn("三", "丙", "succeeded"))
-        assertEquals(listOf(1_000L, 42L, 3_000L), ConversationStore(dir).turns("c").map { it.atMs })
+        // 自带时刻的排回它被说出的位置
+        assertEquals(listOf(42L, 1_000L, 3_000L), ConversationStore(dir).turns("c").map { it.atMs })
         val saved = Json.parseToJsonElement(java.io.File(dir, "c.json").readText()) as JsonArray
-        assertEquals(listOf("1000", "42", "3000"), saved.map { (it as JsonObject).getValue("atMs").toString() })
+        assertEquals(listOf("42", "1000", "3000"), saved.map { (it as JsonObject).getValue("atMs").toString() })
+    }
+
+    /**
+     * 通话里最后一轮挂断时才写,期间任务办好的那一行先写进来了:那一轮仍排在汇报前面,不跑到后面。
+     * 同一时刻的按存进来的先后;没有时刻的老记录照旧在前。
+     */
+    @Test fun lateTurnGoesBackToWhenItWasSaid() {
+        val dir = tmp.newFolder("late")
+        val store = ConversationStore(dir, clock = { 0L })
+        store.append("c", Turn("你能听到吗", "能听到", "desk", atMs = 887L))
+        store.append("c", Turn("", "深圳今天多云", "desk_report", atMs = 946L))
+        store.append("c", Turn("看下深圳天气", "正在查", "desk", atMs = 898L))
+        store.append("c", Turn("", "同一时刻后到的", "desk_report", atMs = 946L))
+        assertEquals(
+            listOf("能听到", "正在查", "深圳今天多云", "同一时刻后到的"),
+            ConversationStore(dir).turns("c").map { it.outcome },
+        )
     }
 
     @Test fun oldTurnKeepsUnknownTimeWhenANewTurnIsAppended() {
@@ -277,11 +319,25 @@ class ConversationStoreTest {
         gone.cancel()
         assertEquals(listOf(id), changes)
         assertEquals(listOf(id), deletions)
-        assertEquals(listOf("$other.json"), dir.list()!!.sorted())
+        // 对话文件与旁文件都删了;代次文件留着,旧任务的补写靠它认出来已经删过
+        assertEquals(setOf("$id.epoch", "$other.json"), dir.list()!!.toSet())
         assertEquals(listOf(other), store.list().map { it.id })
         assertEquals(emptyList<Turn>(), store.turns(id))
         assertEquals(null, store.title(id))
         assertEquals(null, store.pinnedAt(id))
+    }
+
+    /** 写分支来源写到一半留下的临时文件,删对话时一起删掉。 */
+    @Test fun deleteRemovesAHalfWrittenBranchOrigin() {
+        val dir = tmp.newFolder("c")
+        val store = ConversationStore(dir)
+        val id = store.newConversation()
+        val other = store.newConversation()
+        store.append(id, Turn("查天气", "晴", "succeeded"))
+        java.io.File(dir, "$id.branch.tmp").writeText("x")
+        store.append(other, Turn("订票", "好了", "succeeded"))
+        store.delete(id)
+        assertEquals(setOf("$id.epoch", "$other.json"), dir.list()!!.toSet())
     }
 
     /** 用户改的名字说了算:后台起标题晚到也不盖掉;起好了的标题用户照样能改;空的不改。 */
@@ -334,11 +390,103 @@ class ConversationStoreTest {
         store.delete(id)
         assertFalse(store.setTitle(id, "天气"))
         store.updateTurn(id, "r1") { it.copy(outcome = "补上的") }
-        assertTrue(dir.list()!!.isEmpty())
+        // 只剩代次文件:对话文件没有写回来
+        assertEquals(listOf("$id.epoch"), dir.list()!!.toList())
+        assertEquals(emptyList<Turn>(), store.turns(id))
 
+        // 不带代次的写入(对话页、提醒等)照旧是「再存进一轮就是重新用这个编号」
         store.append(id, Turn("再来", "好", "succeeded"))
         assertTrue(store.setTitle(id, "再来"))
         assertEquals(listOf("再来"), store.list().map { it.title })
+    }
+
+    /** 删对话时把代次持久加一:运行按旧代次收尾写回的那一轮被丢弃,不会把已删的对话写回来。 */
+    @Test fun staleRunWriteDoesNotReviveADeletedConversation() {
+        val dir = tmp.newFolder("c")
+        val store = ConversationStore(dir)
+        val id = store.newConversation()
+        val runEpoch = store.epoch(id)
+        store.append(id, Turn("查天气", "晴", "succeeded"))
+        store.setProject(id, "proj-sidecar")
+
+        store.delete(id)
+        assertEquals(runEpoch + 1, store.epoch(id))
+
+        store.append(id, Turn("查天气", "已停止", "cancelled", runId = "r1"), runEpoch = runEpoch)
+
+        assertEquals(emptyList<Turn>(), store.turns(id))
+        assertTrue(store.list(includeArchived = true).isEmpty())
+        assertNull(store.projectId(id))
+        assertFalse(java.io.File(dir, "$id.json").exists())
+        // 墓碑还在:标题这类旁文件也写不回来
+        assertFalse(store.setTitle(id, "天气"))
+        assertFalse(java.io.File(dir, "$id.title").exists())
+    }
+
+    /** 删掉之后新触发的运行取到的是加过的新代次:照旧能在原对话编号下写出首条结果(定时计划不因删除失效)。 */
+    @Test fun writeWithTheCurrentEpochStartsAFreshConversationAfterDelete() {
+        val dir = tmp.newFolder("c")
+        val store = ConversationStore(dir)
+        val id = store.newConversation()
+        val staleEpoch = store.epoch(id)
+        store.append(id, Turn("每天查天气", "昨天晴", "succeeded"))
+        store.delete(id)
+
+        // 删后新触发的计划:创建运行时记下的是当前(新)代次
+        val freshEpoch = store.epoch(id)
+        store.append(id, Turn("每天查天气", "昨天晴", "succeeded", runId = "run-old"), runEpoch = staleEpoch)
+        assertTrue(store.turns(id).isEmpty())
+
+        store.append(id, Turn("每天查天气", "今天晴", "succeeded", runId = "run-new"), runEpoch = freshEpoch)
+        assertEquals(listOf("今天晴"), store.turns(id).map { it.outcome })
+        assertEquals(listOf(id), store.list().map { it.id })
+
+        // 两个运行交错:旧运行再晚一步写回仍被拒收,新结果原样留着
+        store.append(id, Turn("每天查天气", "旧运行补的", "cancelled", runId = "run-old"), runEpoch = staleEpoch)
+        assertEquals(listOf("今天晴"), store.turns(id).map { it.outcome })
+    }
+
+    /** 代次跨进程留着:重新打开的 ConversationStore 没有进程内墓碑,旧代次的写回照样被拒。 */
+    @Test fun staleEpochIsRejectedByANewStoreInstance() {
+        val dir = tmp.newFolder("c")
+        val first = ConversationStore(dir)
+        val id = first.newConversation()
+        val runEpoch = first.epoch(id)
+        first.append(id, Turn("查天气", "晴", "succeeded"))
+        first.delete(id)
+
+        val reopened = ConversationStore(dir)
+        assertEquals(runEpoch + 1, reopened.epoch(id))
+        reopened.append(id, Turn("查天气", "补上的", "succeeded"), runEpoch = runEpoch)
+
+        assertTrue(reopened.turns(id).isEmpty())
+        assertTrue(reopened.list().isEmpty())
+        assertFalse(java.io.File(dir, "$id.json").exists())
+    }
+
+    /** 历史删到一半失败(旁文件删不掉)时保留历史;重试删除把代次再推进一次,删完后旧代次仍是过期的。 */
+    @Test fun failedDeleteKeepsHistoryAndTheEpochStaysMonotonic() {
+        val dir = tmp.newFolder("c")
+        val store = ConversationStore(dir)
+        val id = store.newConversation()
+        store.append(id, Turn("查天气", "晴", "succeeded"))
+        val runEpoch = store.epoch(id)
+        val blocker = java.io.File(dir, "$id.json.tmp")
+        assertTrue(blocker.mkdir())
+        val child = java.io.File(blocker, "keep")
+        child.writeText("data")
+
+        assertThrows(IOException::class.java) { store.delete(id) }
+        // 历史还在(主文件没删),代次已经推进:旧运行写回仍被拒
+        assertEquals(listOf(id), store.list().map { it.id })
+        assertTrue(store.epoch(id) > runEpoch)
+        store.append(id, Turn("旧运行", "补上的", "succeeded"), runEpoch = runEpoch)
+        assertEquals(listOf("查天气"), store.turns(id).map { it.userText })
+
+        child.delete()
+        assertTrue(blocker.delete())
+        store.delete(id)
+        assertFalse(java.io.File(dir, "$id.json").exists())
     }
 
     @Test fun corruptFileReadsAsEmpty() {
@@ -414,7 +562,7 @@ class ConversationStoreTest {
         val dir = tmp.newFolder("c")
         val a = ConversationStore(dir)
         val id = a.newConversation()
-        val f = SharedFile("图.png", 1234, "Download/Mika/图.png", "content://media/external/downloads/7")
+        val f = SharedFile("图.png", 1234, "Download/UNI/图.png", "content://media/external/downloads/7")
         a.append(id, Turn("画图", "好了", "succeeded"), listOf(f))
         a.append(id, Turn("再来", "好", "succeeded"))
         val b = ConversationStore(dir)
@@ -426,7 +574,7 @@ class ConversationStoreTest {
     @Test fun filesSurviveNoteUpdatesAndStrip() {
         val dir = tmp.newFolder("d")
         val store = ConversationStore(dir)
-        val f = SharedFile("表.csv", 10, "Download/Mika/表.csv", "content://media/external/downloads/8")
+        val f = SharedFile("表.csv", 10, "Download/UNI/表.csv", "content://media/external/downloads/8")
         store.append("c1", Turn("导出", "好了", "succeeded", runId = "r1"), listOf(f))
         val note = com.wangzan101.mika.core.learn.memory.MemoryNote(com.wangzan101.mika.core.learn.memory.NoteKind.added, "m1", "t1", null)
         store.updateTurn("c1", "r1") { it.copy(memoryNotes = listOf(note)) }
@@ -868,11 +1016,25 @@ class ConversationStoreTest {
         val dir = tmp.newFolder("video")
         val store = ConversationStore(dir)
         val videos = listOf(
-            com.wangzan101.mika.core.chat.GeneratedVideo("/workspace/out/video/take.mp4", 5_000L, 1280, 720, "海边日落", 42L),
-            com.wangzan101.mika.core.chat.GeneratedVideo("/workspace/out/video/raw.mp4"),
+            com.wangzan101.mika.core.agent.GeneratedVideo("/workspace/out/video/take.mp4", 5_000L, 1280, 720, "海边日落", 42L),
+            com.wangzan101.mika.core.agent.GeneratedVideo("/workspace/out/video/raw.mp4"),
         )
         store.append("a", Turn("生成一段", "好", "succeeded", videos = videos))
         assertEquals(videos, ConversationStore(dir).turns("a").single().videos)
+    }
+
+    @Test fun miniAppMarksSurviveReopen() {
+        val dir = tmp.newFolder("miniapp")
+        val store = ConversationStore(dir)
+        val marks = listOf(
+            com.wangzan101.mika.core.miniapp.MiniAppMark("ledger-3f9a", "记账"),
+            com.wangzan101.mika.core.miniapp.MiniAppMark("ledger-3f9a", "记账", batch = 7L),
+        )
+        store.append("a", Turn("记一笔午饭 18", "记好了", "succeeded", miniapps = marks))
+        assertEquals(marks, ConversationStore(dir).turns("a").single().miniapps)
+        // 旧记录没有这一项:读出来是空的
+        store.append("b", Turn("你好", "你好", "succeeded"))
+        assertEquals(emptyList<com.wangzan101.mika.core.miniapp.MiniAppMark>(), ConversationStore(dir).turns("b").single().miniapps)
     }
 
     @Test fun deskChildUsageForwardsToActiveParentAndStopsAfterParentDelete() = runBlocking {
@@ -950,5 +1112,100 @@ class ConversationStoreTest {
         store.setSettings("c1", ConversationSettings(ModelChoice.Model("cfg-own")))
         assertEquals(ModelChoice.Model("cfg-own"), store.runMainChoice("c1"))
         assertNull(store.runMainChoice("plain"))
+    }
+
+    @Test fun editTurnUserTextUpdatesOnlyTargetTurnAndPreservesFilesAndLaterTurns() {
+        val dir = tmp.newFolder()
+        val store = ConversationStore(dir)
+        val f0 = SharedFile("a.txt", 10, "Download/UNI/a.txt", "content://a")
+        store.append("c1", Turn("first prompt", "first reply", "succeeded", runId = "r0"), listOf(f0))
+        store.append("c1", Turn("second prompt", "second reply", "succeeded", runId = "r1"))
+
+        assertFalse(store.editTurnUserText("c1", 0, "   "))
+        assertFalse(store.editTurnUserText("c1", 2, "nope"))
+        assertFalse(store.editTurnUserText("missing", 0, "nope"))
+        assertTrue(store.editTurnUserText("c1", 0, "edited first prompt"))
+        assertTrue(store.editTurnUserText("c1", 0, "edited first prompt v2"))
+
+        val records = ConversationStore(dir).records("c1")
+        assertEquals(2, records.size)
+        assertEquals("edited first prompt v2", records[0].first.userText)
+        assertTrue(records[0].first.edited)
+        assertEquals(listOf("first prompt", "edited first prompt"), records[0].first.editHistory)
+        assertEquals("first reply", records[0].first.outcome)
+        assertEquals("r0", records[0].first.runId)
+        assertEquals(listOf(f0), records[0].second)
+        assertEquals("second prompt", records[1].first.userText)
+        assertFalse(records[1].first.edited)
+        assertEquals("second reply", records[1].first.outcome)
+    }
+
+    @Test fun truncateFromDropsTargetAndLaterTurns() {
+        val dir = tmp.newFolder()
+        val store = ConversationStore(dir)
+        store.append("c1", Turn("t0", "a0", "succeeded"))
+        store.append("c1", Turn("t1", "a1", "succeeded"))
+        store.append("c1", Turn("t2", "a2", "succeeded"))
+
+        assertFalse(store.truncateFrom("c1", -1))
+        assertFalse(store.truncateFrom("c1", 3))
+        assertFalse(store.truncateFrom("missing", 0))
+
+        assertTrue(store.truncateFrom("c1", 1))
+        assertEquals(listOf("t0"), ConversationStore(dir).turns("c1").map { it.userText })
+
+        assertTrue(store.truncateFrom("c1", 0))
+        assertTrue(ConversationStore(dir).turns("c1").isEmpty())
+    }
+
+    // 编辑后重发:新的一轮留着改前版本,但不再是「编辑过还没重发」
+    @Test fun resentTurnKeepsEditHistoryButIsNoLongerMarkedEdited() {
+        val dir = tmp.newFolder()
+        val store = ConversationStore(dir)
+        store.append("c1", Turn("v1", "a1", "succeeded"))
+        assertTrue(store.truncateFrom("c1", 0))
+        store.carryEditHistory("c1", "v2", listOf("v1"))
+        store.append("c1", Turn("v2", "a2", "succeeded"))
+
+        val stored = ConversationStore(dir).turns("c1").single()
+        assertEquals("v2", stored.userText)
+        assertFalse(stored.edited)
+        assertEquals(listOf("v1"), stored.editHistory)
+    }
+
+    // 列表读进程内摘要表:首次全量扫一次,之后各种写入就地更新,不再重读对话文件
+    @Test fun listReadsSummaryTableAndWritesUpdateItInPlace() {
+        val dir = tmp.newFolder()
+        var reads = 0
+        val s = ConversationStore(dir, readConversation = { reads++; it.readText() })
+        s.append("a", Turn("查天气", "晴", "succeeded"))
+        s.append("b", Turn("订票", "好了", "succeeded"))
+        s.setDeskParent("child", "a")
+        s.append("child", Turn("子任务", "好", "succeeded"))
+        assertEquals(setOf("a", "b"), s.list().map { it.id }.toSet())
+        val loaded = reads
+
+        s.rename("a", "天气")
+        s.setPinned("b", true, at = 5)
+        s.setArchived("b", true, at = 6)
+        s.setProject("a", "p1")
+        s.setSettings("a", ConversationSettings(ModelChoice.Model("cfg")))
+        s.append("c", Turn("新对话", "好", "succeeded"))
+        val listed = s.list(includeArchived = true).associateBy { it.id }
+        assertEquals(loaded, reads)
+        assertEquals("天气", listed.getValue("a").title)
+        assertEquals("p1", listed.getValue("a").projectId)
+        assertEquals(5L, listed.getValue("b").pinnedAt)
+        assertEquals(6L, listed.getValue("b").archivedAt)
+        assertEquals("c", s.list().first().id)
+        assertFalse(s.list().any { it.id == "b" })
+        assertEquals(listOf("child"), s.deskChildren("a"))
+        assertEquals(setOf("cfg"), s.referencedModelConfigIds())
+
+        s.delete("a")
+        assertEquals(setOf("b", "c", "child"), s.list(includeArchived = true).map { it.id }.toSet())
+        assertTrue(s.referencedModelConfigIds().isEmpty())
+        // 新开的实例从盘上扫出同一份
+        assertEquals(s.list(includeArchived = true), ConversationStore(dir).list(includeArchived = true))
     }
 }

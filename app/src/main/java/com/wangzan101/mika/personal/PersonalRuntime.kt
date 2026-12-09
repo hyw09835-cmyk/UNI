@@ -183,7 +183,7 @@ class PersonalRuntime(private val app: MikaApp) {
                     is TaskState.WaitingInput -> "needs_you" to current.prompt
                     is TaskState.WaitingConfirmation -> "needs_you" to "需要你确认，点开任务处理"
                     is TaskState.WaitingTakeover -> "needs_you" to current.message
-                    is TaskState.Held -> (if (current.reason.queued) "queued" else "paused") to current.reason.why
+                    is TaskState.Held -> (when { current.reason.queued -> "queued"; current.reason.waitingSeat -> "running"; else -> "paused" }) to current.reason.why
                     is TaskState.Terminal -> "finishing" to "正在保存结果"
                     else -> "queued" to "等待开始"
                 }
@@ -205,7 +205,7 @@ class PersonalRuntime(private val app: MikaApp) {
 
 /**
  * 给个人助理看的长期记忆:置顶在前、新的在前,最多 [PERSONAL_MEMORY_ITEMS] 条、[max] 个字。
- * 按整条装:下一条装不下就到此为止,不从中间截断。Mika 自己归纳出来的那几条不是用户说的,标记放在这一条的最前面——
+ * 按整条装:下一条装不下就到此为止,不从中间截断。UNI 自己归纳出来的那几条不是用户说的,标记放在这一条的最前面——
  * 放在后面的话,正好被截到的那一条会只剩内容、丢了这唯一的来源说明。
  */
 internal fun personalMemoryText(items: List<MemoryItem>, max: Int = PERSONAL_MEMORY_CHARS): String {
@@ -220,6 +220,6 @@ internal fun personalMemoryText(items: List<MemoryItem>, max: Int = PERSONAL_MEM
     return out.toString()
 }
 
-internal const val PERSONAL_INFERRED_MARK = "(Mika 自己归纳的,不是用户说的)"
+internal const val PERSONAL_INFERRED_MARK = "(UNI 自己归纳的,不是用户说的)"
 private const val PERSONAL_MEMORY_ITEMS = 40
 private const val PERSONAL_MEMORY_CHARS = 6500

@@ -14,6 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import com.wangzan101.mika.chat.Project
 import com.wangzan101.mika.chat.ProjectDeleteImpact
+import com.wangzan101.mika.chat.ProjectEnvStore
 import com.wangzan101.mika.i18n.trPlural
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -58,13 +58,12 @@ import com.wangzan101.mika.ui.theme.MikaType
 
 /** 侧栏「项目」段头与「新建项目」入口。 */
 @Composable
-internal fun ProjectsHeader(enabled: Boolean, onNewProject: () -> Unit) {
+internal fun ProjectsHeader(onNewProject: () -> Unit) {
     val c = MikaTheme.colors
     Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.Bottom) {
         Box(Modifier.weight(1f)) { SectionLabel(stringResource(R.string.drawer_projects)) }
         Row(
-            Modifier.clip(NavShape).clickable(enabled = enabled, role = Role.Button, onClick = onNewProject)
-                .alpha(if (enabled) 1f else 0.4f)
+            Modifier.clip(NavShape).clickable(role = Role.Button, onClick = onNewProject)
                 .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 4.dp).testTag("drawer-new-project"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -82,7 +81,6 @@ internal fun ProjectGroupHeader(
     project: Project,
     count: Int,
     collapsed: Boolean,
-    canCreate: Boolean,
     onToggle: () -> Unit,
     onNewChat: () -> Unit,
     onActions: (Rect) -> Unit,
@@ -114,8 +112,7 @@ internal fun ProjectGroupHeader(
         if (count > 0) Text("$count", style = MikaType.Hint, color = c.ink3, maxLines = 1, softWrap = false)
         Box(
             Modifier.size(26.dp).clip(CircleShape)
-                .clickable(enabled = canCreate, role = Role.Button, onClickLabel = stringResource(R.string.drawer_project_new_chat), onClick = onNewChat)
-                .alpha(if (canCreate) 1f else 0.4f)
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.drawer_project_new_chat), onClick = onNewChat)
                 .testTag("project-new-chat"),
             contentAlignment = Alignment.Center,
         ) {
@@ -161,6 +158,45 @@ internal fun ProjectNameDialog(
     )
 }
 
+/**
+ * 项目环境变量:每行一个 `名字=值`,项目里的对话和它们派出的任务、子任务在沙箱里跑命令时都带上。
+ * 有一行写得不对就不存,指出是第几行。
+ */
+@Composable
+internal fun ProjectEnvDialog(project: Project, store: ProjectEnvStore, onDismiss: () -> Unit) {
+    var value by remember(project.id) { mutableStateOf(TextFieldValue(ProjectEnvStore.format(store.get(project.id)))) }
+    var badLine by remember(project.id) { mutableStateOf<String?>(null) }
+    MikaDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.drawer_project_env_title, project.name)) },
+        text = {
+            KeyboardDismissArea {
+                MikaTextField(
+                    value, { value = it; badLine = null },
+                    Modifier.fillMaxWidth().keepsKeyboard().testTag("project-env-field"),
+                    placeholder = { Text("API_KEY=...") },
+                    minLines = 4,
+                    maxLines = 10,
+                    isError = badLine != null,
+                    supportingText = {
+                        Text(badLine?.let { stringResource(R.string.drawer_project_env_invalid, it) } ?: stringResource(R.string.drawer_project_env_hint))
+                    },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                ProjectEnvStore.parse(value.text)
+                    .onFailure { badLine = it.message.orEmpty() }
+                    .onSuccess { vars -> store.set(project.id, vars).onSuccess { onDismiss() }.onFailure { badLine = it.message.orEmpty() } }
+            }, Modifier.testTag("confirm-project-env")) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
 /** 删除项目的确认弹窗:写明会删除项目内全部对话与共享工作区文件。 */
 @Composable
 internal fun DeleteProjectDialog(
@@ -173,6 +209,7 @@ internal fun DeleteProjectDialog(
         stringResource(R.string.drawer_project_delete_body, project.name),
         if (impact.runningTasks > 0) trPlural(R.plurals.drawer_delete_many_running, impact.runningTasks, impact.runningTasks) else null,
         if (impact.schedules > 0) trPlural(R.plurals.drawer_delete_many_schedules, impact.schedules, impact.schedules) else null,
+        if (impact.keptChildren > 0) trPlural(R.plurals.drawer_delete_many_children, impact.keptChildren, impact.keptChildren) else null,
     ).joinToString("\n")
     MikaDialog(
         onDismissRequest = onDismiss,

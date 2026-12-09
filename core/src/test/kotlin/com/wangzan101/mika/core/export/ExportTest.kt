@@ -91,7 +91,7 @@ class ExportTest {
             val text = File(root, "document.md").readText()
             assertTrue(text.contains("# 标题"))
             assertTrue(text.contains("## User"))
-            assertTrue(text.contains("## Mika"))
+            assertTrue(text.contains("## UNI"))
             assertTrue(text.contains("![screen-s1.jpg](assets/screen-s1.jpg)"))
             assertTrue(text.contains("[a.txt](assets/a.txt)"))
             assertTrue(text.contains("### Tool steps"))
@@ -384,7 +384,7 @@ class ExportTest {
         private fun userText(): String {
             var text = "请看看 sk-1234567890abcdef"
             text = UserScreenMessage.compose("s1", text)
-            text = QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.Mika, "old"), text)
+            text = QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.UNI, "old"), text)
             text = AttachedPage.compose(AttachedPage.Page("https://example.com/p", "T", "sel"), text)
             return AttachmentLines.compose(text, listOf("/workspace/inbox/a.txt" to "2 KB"))
         }

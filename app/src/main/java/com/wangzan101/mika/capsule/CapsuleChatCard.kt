@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.ui.MarkdownText
 import com.wangzan101.mika.chat.ui.ScreenCopy
 import com.wangzan101.mika.chat.ui.UserMessage
+import com.wangzan101.mika.task.jumpTarget
 import com.wangzan101.mika.ui.components.ScrollToBottomButton
 import com.wangzan101.mika.ui.components.glassSource
 import com.wangzan101.mika.ui.components.rememberGlassBackdrop
@@ -65,8 +66,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * 对话卡片:那个对话的来回在中间滚;要你回答、同意时按钮固定在来回下面,再下面是输入框和「回到 Mika」。
- * 不带任务时是空闲卡片(标题栏能切新对话)。空闲时「教 Mika」收在输入栏上方的箭头里,默认不展开。
+ * 对话卡片:那个对话的来回在中间滚;要你回答、同意时按钮固定在来回下面,再下面是输入框和「回到 UNI」。
+ * 不带任务时是空闲卡片(标题栏能切新对话)。空闲时「教 UNI」收在输入栏上方的箭头里,默认不展开。
  */
 @Composable
 internal fun ChatCard(
@@ -89,12 +90,13 @@ internal fun ChatCard(
         QueuedLine(queuedCount, onQueued)
         if (r == null) TeachShelf(actions::teach, actions::voiceChat)
         input()
-        FooterLinks(actions, card.target?.let { id -> CardCopy.BACK_TO_MIKA to { actions.openMika(id) } })
+        // 那件在等手机座位时回到占着手机的那个对话
+        FooterLinks(actions, card.target?.let { id -> CardCopy.BACK_TO_MIKA to { actions.openUNI(r?.run?.state?.jumpTarget(id) ?: id) } })
     }
 }
 
 /**
- * 空闲卡片输入栏正上方的「教 Mika」:默认只留一个箭头,点开才出现入口,再点收起。
+ * 空闲卡片输入栏正上方的「教 UNI」:默认只留一个箭头,点开才出现入口,再点收起。
  * 收起时箭头朝上,展开时朝下。学习中的浮层不走这里。
  */
 @Composable
@@ -129,7 +131,7 @@ private fun TeachShelf(onTeach: () -> Unit, onVoiceChat: () -> Unit) {
 }
 
 /**
- * 卡片最底下一行:[primary](「查看过程」「回到 Mika」;空闲卡片还没有对话时没有)和灰色的「关闭悬浮胶囊」。
+ * 卡片最底下一行:[primary](「查看过程」「回到 UNI」;空闲卡片还没有对话时没有)和灰色的「关闭悬浮胶囊」。
  * 右上角的 × 只是收起;想让胶囊不再出现的人在这里关,不用去找设置。
  */
 @OptIn(ExperimentalLayoutApi::class)

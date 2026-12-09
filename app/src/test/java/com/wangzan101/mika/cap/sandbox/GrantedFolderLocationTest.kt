@@ -11,18 +11,18 @@ class GrantedFolderLocationTest {
     private fun location(authority: String, id: String) = grantedFolderLocation(authority, id, volumes::get)
 
     @Test fun sameNameInDifferentParentsAndVolumesHasDistinctLocations() {
-        assertEquals("/storage/emulated/10/Download/Mika", location(external, "primary:Download/Mika"))
-        assertEquals("/storage/emulated/10/Documents/Mika", location(external, "primary:Documents/Mika"))
-        assertEquals("/storage/ABCD-1234/Download/Mika", location(external, "ABCD-1234:Download/Mika"))
+        assertEquals("/storage/emulated/10/Download/UNI", location(external, "primary:Download/UNI"))
+        assertEquals("/storage/emulated/10/Documents/UNI", location(external, "primary:Documents/UNI"))
+        assertEquals("/storage/ABCD-1234/Download/UNI", location(external, "ABCD-1234:Download/UNI"))
         assertEquals("/storage/emulated/10/Download/学习 %2F", location(downloads, "raw:/storage/emulated/10/Download/学习 %2F"))
     }
 
     @Test fun opaqueIdentifiersAndMalformedPathsDoNotBecomeLocations() {
-        assertNull(location("example.cloud", "primary:Download/Mika"))
+        assertNull(location("example.cloud", "primary:Download/UNI"))
         assertNull(location(downloads, "msd:123"))
-        assertNull(location(external, "unmounted:Download/Mika"))
-        assertNull(location(external, "primary:/Download/Mika"))
-        assertNull(location(external, "primary:Download/../Mika"))
-        assertNull(location(downloads, "raw:Download/Mika"))
+        assertNull(location(external, "unmounted:Download/UNI"))
+        assertNull(location(external, "primary:/Download/UNI"))
+        assertNull(location(external, "primary:Download/../UNI"))
+        assertNull(location(downloads, "raw:Download/UNI"))
     }
 }

@@ -16,6 +16,7 @@ import org.junit.Test
 
 internal class MemoryVoiceCatalogBackend(initial: String? = null) : VoiceCatalogBackend {
     var value: String? = initial
+    var failWrites = false
     var writes: Int = 0
         private set
     var clears: Int = 0
@@ -25,6 +26,7 @@ internal class MemoryVoiceCatalogBackend(initial: String? = null) : VoiceCatalog
 
     override fun write(value: String): Boolean {
         writes++
+        if (failWrites) return false
         this.value = value
         return true
     }
@@ -50,7 +52,7 @@ internal class FakeVoiceProviderAccountSource(
     override fun activeApiKey(id: String): String? = "provider-test-key"
     override fun hasKey(id: String): Boolean = true
     override fun keyRevision(id: String): Long = 0L
-    override fun headers(provider: Provider): Map<String, String> = mapOf("User-Agent" to "Mika/test")
+    override fun headers(provider: Provider): Map<String, String> = mapOf("User-Agent" to "UNI/test")
 }
 
 internal class FakeVoiceOwnedAccountSource : VoiceOwnedAccountSource {
@@ -112,11 +114,12 @@ class SttSelectionControllerTest {
         catalog.upsertModel(VoiceModel("provider:p1", "whisper-1", "Whisper", stt = SttBinding(SttProtocol.AudioTranscriptions)))
         val ref = VoiceModelRef("provider:p1", "whisper-1", VoiceCapability.STT)
         val controller = voiceTestEnvironment(catalog, source).stt
+        val resolved = source.resolveCount
 
         controller.select(ref)
 
         assertEquals(SttSelection.Model(ref), controller.current())
-        assertEquals(0, source.resolveCount)
+        assertEquals(resolved, source.resolveCount)
     }
 
     @Test fun `only batch protocols expose a file transcription model`() {

@@ -19,7 +19,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 /**
- * 暂停 Mika 时内置助手的投影:暂停标记(唯一真相来源)由测试持有,引擎每次都现读它;
+ * 暂停 UNI 时内置助手的投影:暂停标记(唯一真相来源)由测试持有,引擎每次都现读它;
  * [BuiltinShellEngine.pauseChanged] 只是通知它按标记重新投影。
  */
 class BuiltinShellEnginePauseTest {
@@ -39,7 +39,7 @@ class BuiltinShellEnginePauseTest {
         var wireless = true
         override fun wirelessDebugging(): Boolean = wireless
         override fun wifiConnected(): Boolean = true
-        override suspend fun findPairingPort(timeoutMs: Long): Int? = null
+        override suspend fun findPairingPorts(timeoutMs: Long): List<Int> = emptyList()
         override fun pair(port: Int, code: String) { calls += "pair $code" }
         override suspend fun launchHelper() {
             calls += "launch"

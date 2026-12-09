@@ -32,7 +32,7 @@ import com.wangzan101.mika.core.model.usage.ProactiveBudget
 import com.wangzan101.mika.core.proactive.ProactiveCall
 import com.wangzan101.mika.core.proactive.TargetedModel
 import com.wangzan101.mika.core.proactive.TriageTarget
-import com.wangzan101.mika.core.model.usage.DeepSeekPriceTable
+import com.wangzan101.mika.core.model.usage.Tariffs
 import com.wangzan101.mika.core.model.usage.UsagePurpose
 import com.wangzan101.mika.core.model.usage.UsageSource
 import com.wangzan101.mika.core.model.usage.metered
@@ -77,10 +77,6 @@ internal fun ProviderStore.proactiveConfig(): Pair<ModelRole, ProviderConfig>? =
 
 internal fun ProviderStore.targetOf(cfg: ProviderConfig) = TriageTarget(cfg.providerId, provider(cfg.providerId)?.name ?: cfg.name, cfg.model)
 
-internal fun ProviderStore.meteredFor(
-    role: ModelRole, session: ModelSession, purpose: UsagePurpose, beforeCall: (UsageSource) -> Unit,
-): ChatModel? = configFor(role)?.let { cfg -> meteredWith(cfg, role, session, purpose, beforeCall) }
-
 /** 用 [cfg](已按 [role] 取出的那条配置)建模型,套好计量。[effortOverride] 为组里成员各自的思考档位。 */
 internal fun ProviderStore.meteredWith(
     cfg: ProviderConfig, role: ModelRole, session: ModelSession, purpose: UsagePurpose, beforeCall: (UsageSource) -> Unit,
@@ -92,7 +88,7 @@ internal fun ProviderStore.meteredWith(
     val p = provider(cfg.providerId)
     val listed = listedOf(cfg)
     val source = UsageSource(cfg.providerId, p?.name ?: cfg.name, cfg.model, purpose,
-        deepSeekDirect = DeepSeekPriceTable.isOfficialEndpoint(adapterFor(cfg, listed?.endpoint).second))
+        tariff = Tariffs.forEndpoint(adapterFor(cfg, listed?.endpoint).second))
     val settings = p?.contextSettings?.get(cfg.model)
     val configured = if (settings == null) cfg.copy(capabilities = cfg.capabilities.copy(
         compactionEveryRounds = TEMP_COMPACTION_EVERY_ROUNDS,
@@ -129,20 +125,30 @@ internal fun ProviderStore.checkProactiveRetry(source: UsageSource, started: Int
     ProactiveBudget.check(proactiveUsage(), proactiveLimit(), proactiveCalls() + started)
 
 /** Returns a stored Gemini Developer API key (`Kind.Gemini` only). */
-fun ProviderStore.geminiDeveloperApiKey(): String? {
-    return synchronized(this) {
-        fun validKey(providerId: String): String? = providerKey(providerId)
-            ?.trim()
-            ?.takeIf { it.isNotBlank() && ApiKeyText.isHeaderLegal(it) && it.all { ch -> ch.code in 33..126 } }
-        val mainCfg = configFor(ModelRole.Main)
-        if (mainCfg?.kind == ProviderConfig.Kind.Gemini) {
-            validKey(mainCfg.providerId)?.let { return it }
-        }
-        return _providers.value
-            .asSequence()
-            .filter { it.kind == ProviderConfig.Kind.Gemini }
-            .firstNotNullOfOrNull { validKey(it.id) }
-    }
+fun ProviderStore.geminiDeveloperApiKey(): String? = synchronized(this) { geminiDeveloperKey()?.second }
+
+/**
+ * 决策模型没单独填 Key 时借用 Gemini 服务商的密钥池:现取一把、被拒记账换下一把。
+ * 借哪一家和 [geminiDeveloperApiKey] 同一处决定;没有可用的 Gemini 服务商为 null。
+ */
+fun ProviderStore.geminiDeveloperKeyRotation(): ProviderKeyRotation? =
+    synchronized(this) { geminiDeveloperKey()?.first }?.let(::keyRotation)
+
+/**
+ * 借哪一家 Gemini 服务商的哪把密钥:主模型那家是 Gemini 就用它,否则按顺序找第一家。
+ * 存着多把 Key(逗号、分号、换行连起来,设置页和粘贴都可能是这些写法)时只取池里的一把,
+ * 不把整串当成一把发出去;没有可用的为 null。
+ * 取出来的那一把还要像是真的 Key(没有空格、制表符之类):那是粘贴时没分开的整串,
+ * 不能把其中半截当成一把发出去,这一家就不用。
+ */
+private fun ProviderStore.geminiDeveloperKey(): Pair<String, String>? {
+    fun stored(providerId: String): String? =
+        providerKeys(providerId).firstOrNull()?.takeIf { key -> key.all { ch -> ch.code in 33..126 } }
+    val mainCfg = configFor(ModelRole.Main)
+    if (mainCfg?.kind == ProviderConfig.Kind.Gemini) stored(mainCfg.providerId)?.let { return mainCfg.providerId to it }
+    return _providers.value.asSequence()
+        .filter { it.kind == ProviderConfig.Kind.Gemini }
+        .firstNotNullOfOrNull { p -> stored(p.id)?.let { p.id to it } }
 }
 
 internal fun ProviderStore.resolveGrounding(): GroundingTarget? {
@@ -162,7 +168,7 @@ internal fun ProviderStore.resolveGrounding(): GroundingTarget? {
             if (key.isBlank() || !ApiKeyText.isHeaderLegal(key) || !validUrl) {
                 GroundingTarget.Unsupported(providerName)
             } else {
-                GroundingTarget.Gemini(providerName, cleanBase, key, cfg.model, p?.sessionHeader)
+                GroundingTarget.Gemini(providerName, cleanBase, key, cfg.model, p?.sessionHeader, cfg.providerId)
             }
         }
         else -> GroundingTarget.Unsupported(providerName)
@@ -180,13 +186,18 @@ fun ProviderStore.groundingStatus(): GroundingStatus = when (val target = resolv
 fun ProviderStore.googleGroundingSearch(session: ModelSession = ModelSession.fresh()): WebSearch? =
     when (val target = resolveGrounding()) {
         null, is GroundingTarget.Unsupported -> null
-        is GroundingTarget.Gemini -> GoogleGroundingSearch.forGemini(
-            baseUrl = target.baseUrl,
-            apiKey = target.apiKey,
-            model = target.model,
-            client = http,
-            headers = headers(target.sessionHeader, session),
-        )
+        is GroundingTarget.Gemini -> {
+            val pool = keyRotation(target.providerId)
+            GoogleGroundingSearch.forGemini(
+                baseUrl = target.baseUrl,
+                apiKey = target.apiKey,
+                model = target.model,
+                client = http,
+                headers = headers(target.sessionHeader, session),
+                keySupplier = pool?.nextKey,
+                onKeyRejected = pool?.onKeyRejected,
+            )
+        }
     }
 
 /**
@@ -199,10 +210,14 @@ fun ProviderStore.ttsModel(choice: VoiceChoice, capabilities: TtsCapabilities): 
     if (p.baseUrl.trim().toHttpUrlOrNull() == null) return null
     val client = modelHttp.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
     val header = headers(p.sessionHeader, ModelSession.fresh())
-    val key = activeApiKey(p.id) ?: providerKey(p.id)?.let { KeyPoolManager.shared.parseKeys(it).firstOrNull() }
+    // 服务商存着多把 Key 时每次合成现取池里的一把,被拒(429/401/403)记账换下一把
+    val pool = keyRotation(p.id)
+    val key = pool?.nextKey?.invoke() ?: providerKeys(p.id).firstOrNull()
     return when (choice.protocol) {
-        TtsProtocol.OpenAiSpeech -> OpenAiSpeechModel(p.baseUrl, key, model, capabilities, client, header)
-        TtsProtocol.GeminiTts -> GeminiTtsModel(p.baseUrl, key.orEmpty(), model, capabilities, client, header)
+        TtsProtocol.OpenAiSpeech -> OpenAiSpeechModel(p.baseUrl, key, model, capabilities, client, header,
+            keySupplier = pool?.nextKey, onKeyRejected = pool?.onKeyRejected)
+        TtsProtocol.GeminiTts -> GeminiTtsModel(p.baseUrl, key.orEmpty(), model, capabilities, client, header,
+            keySupplier = pool?.nextKey, onKeyRejected = pool?.onKeyRejected)
         TtsProtocol.AndroidSystem -> null
     }
 }
@@ -216,10 +231,14 @@ fun ProviderStore.imageModel(choice: ImageChoice, capabilities: ImageCapabilitie
     if (choice.model.isBlank()) return null
     val client = modelHttp.newBuilder().readTimeout(180, TimeUnit.SECONDS).build()
     val header = headers(p.sessionHeader, ModelSession.fresh())
-    val key = providerKey(p.id)
+    // 服务商存着多把 Key 时每次生成现取池里的一把,被拒(429/401/403)记账换下一把;整串连起来的 Key 绝不当成一把发出去
+    val pool = keyRotation(p.id)
+    val key = pool?.nextKey?.invoke() ?: providerKeys(p.id).firstOrNull()
     return when (choice.protocol) {
-        ImageProtocol.OpenAiImages -> OpenAiImagesModel(p.baseUrl, key, choice.model, capabilities, client, header)
-        ImageProtocol.GeminiImage -> GeminiImageModel(p.baseUrl, key.orEmpty(), choice.model, capabilities, client, header)
+        ImageProtocol.OpenAiImages -> OpenAiImagesModel(p.baseUrl, key, choice.model, capabilities, client, header,
+            keySupplier = pool?.nextKey, onKeyRejected = pool?.onKeyRejected)
+        ImageProtocol.GeminiImage -> GeminiImageModel(p.baseUrl, key.orEmpty(), choice.model, capabilities, client, header,
+            keySupplier = pool?.nextKey, onKeyRejected = pool?.onKeyRejected)
     }
 }
 
@@ -231,11 +250,12 @@ fun ProviderStore.imageModel(choice: ImageChoice, capabilities: ImageCapabilitie
 fun ProviderStore.videoModel(choice: VideoChoice?): VideoModel? {
     val ready = VideoProviders.resolve(choice, providers.value) as? VideoSelection.Ready ?: return null
     val p = ready.target.provider
-    val key = (activeApiKey(p.id) ?: providerKey(p.id)?.let { KeyPoolManager.shared.parseKeys(it).firstOrNull() })
+    val pool = keyRotation(p.id)
+    val key = (pool?.nextKey?.invoke() ?: providerKeys(p.id).firstOrNull())
         ?.trim()?.takeIf { it.isNotEmpty() && ApiKeyText.isHeaderLegal(it) } ?: return null
     val client = modelHttp.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
     val header = headers(p.sessionHeader, ModelSession.fresh())
-    return ready.target.backend.create(VideoEndpoint(p.baseUrl.trim(), key, ready.model, client, header))
+    return ready.target.backend.create(VideoEndpoint(p.baseUrl.trim(), key, ready.model, client, header, pool?.nextKey, pool?.onKeyRejected))
 }
 
 /**
@@ -253,7 +273,7 @@ suspend fun ProviderStore.probe(
     val cfg = ProviderConfig(PROBE_ID, kind, baseUrl, model, caps.copy(toolCalls = true), providerId = providerId)
     val m = modelFactory(cfg, probeKey, endpoint, ClientSetup(headers(sessionHeader, ModelSession.fresh()), PROBE_MAX_TOKENS))
     return try {
-        val reply = m.complete(PROBE_SYSTEM, listOf(Message(Role.User, listOf(Part.Text(PROBE_TEXT)), Author.Mika)), listOf(PROBE_TOOL))
+        val reply = m.complete(PROBE_SYSTEM, listOf(Message(Role.User, listOf(Part.Text(PROBE_TEXT)), Author.UNI)), listOf(PROBE_TOOL))
         if (reply.parts.any { it is Part.ToolCall }) ProbeResult.ToolCalled else ProbeResult.NoToolCall
     } catch (e: ModelError) {
         ProbeResult.Failed(e)
@@ -277,7 +297,7 @@ suspend fun ProviderStore.listModels(kind: ProviderConfig.Kind, baseUrl: String,
 /** 重新列一个已连接服务商的模型:用存着的 Key;订阅登录用访问令牌(快过期先换新的)。 */
 suspend fun ProviderStore.listModels(p: Provider): ModelListResult {
     if (p.kind != ProviderConfig.Kind.ChatGpt && p.kind != ProviderConfig.Kind.Xai) {
-        val key = activeApiKey(p.id) ?: providerKey(p.id)?.let { KeyPoolManager.shared.parseKeys(it).firstOrNull() }
+        val key = activeApiKey(p.id) ?: providerKeys(p.id).firstOrNull()
         return listModels(p.kind, p.baseUrl, key, p.sessionHeader)
     }
     val token = try {

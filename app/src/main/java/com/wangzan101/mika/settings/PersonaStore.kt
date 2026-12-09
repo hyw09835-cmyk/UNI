@@ -2,6 +2,7 @@ package com.wangzan101.mika.settings
 
 import com.wangzan101.mika.core.prompt.PersonaPrompt
 import com.wangzan101.mika.core.prompt.PersonaStyle
+import com.wangzan101.mika.core.workspace.AtomicFiles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +34,7 @@ data class Persona(
     val builtin: Boolean = false,
 )
 
-/** 这一套的自称:清洗过的称呼,没填就是 Mika。 */
+/** 这一套的自称:清洗过的称呼,没填就是 UNI。 */
 val Persona.assistant: String get() = PersonaPrompt.nickname(nickname)
 
 /** 这一套实际上什么都不改:选项全默认、没有指令、称呼也是默认的。 */
@@ -72,7 +73,7 @@ class PersonaStore(private val dir: File) {
     /** 设置里选的在用的那一套的 id;没有选、或选的那一套被删了为 null。 */
     val activeId: StateFlow<String?> = _activeId.asStateFlow()
 
-    /** 在用的那一套;没有为 null(Mika 按平常的方式说话)。 */
+    /** 在用的那一套;没有为 null(UNI 按平常的方式说话)。 */
     fun active(): Persona? = get(_activeId.value)
 
     /** 选用一套([id] 必须在列表里),或传 null 回到没有在用的。写进去了返回 true。 */
@@ -114,7 +115,7 @@ class PersonaStore(private val dir: File) {
         created
     }
 
-    /** 新建一套全默认的并设为在用:用户新建就是为了马上去调,全默认的一套不会让 Mika 变样。 */
+    /** 新建一套全默认的并设为在用:用户新建就是为了马上去调,全默认的一套不会让 UNI 变样。 */
     @Synchronized fun create(name: String): Result<Persona> = runCatching {
         val now = System.currentTimeMillis()
         val persona = Persona(name = name.trim(), prompt = "", createdAt = now, updatedAt = now)
@@ -181,12 +182,7 @@ class PersonaStore(private val dir: File) {
     @Synchronized private fun save(list: List<Persona>, active: String? = _activeId.value) {
         dir.mkdirs()
         val text = json.encodeToString(PersonaFile(personas = list, active = active))
-        val tmp = File(dir, "${file.name}.tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(file)) {
-            file.writeText(text)
-            tmp.delete()
-        }
+        AtomicFiles.write(file, text, durable = false, move = AtomicFiles.Move.Rename, fallback = AtomicFiles.Fallback.WriteDirect)
         _personas.value = list
         _activeId.value = active
     }
@@ -202,7 +198,7 @@ class PersonaStore(private val dir: File) {
             Loaded(personas, stored.active?.takeIf { id -> personas.any { it.id == id } })
         }.getOrElse {
             // 读不懂的旧文件留着,别被下一次保存直接盖掉
-            runCatching { file.renameTo(File(dir, "${file.name}.bad-${System.currentTimeMillis()}")) }
+            runCatching { AtomicFiles.quarantine(file, AtomicFiles.Quarantine.RenameBad, dedupe = false) }
             Loaded(emptyList(), null)
         }
     }

@@ -8,13 +8,13 @@ class EvalTaskTest {
     private val full = """
         {"id":"settings-android-version","goal":"看看手机安卓版本是多少 {run}","apps":["com.android.settings"],
          "category":"read","requires":["installed:com.android.settings"],"expect":"succeeded",
-         "maxSteps":20,"timeoutSec":300,"marker":"Mika评测-{run}",
+         "maxSteps":20,"timeoutSec":300,"marker":"UNI评测-{run}",
          "answers":{"哪个":"第一个"},"probesBefore":{"ver":"android_release"},
          "checks":[
           {"type":"answer_contains","all":["{probe:ver}"]},
           {"type":"answer_regex","pattern":"\\d+"},
           {"type":"answer_grounded","minItems":3},
-          {"type":"screen_has","packageName":"com.android.settings","text":"Mika评测-{run}","deepLink":"x://y"},
+          {"type":"screen_has","packageName":"com.android.settings","text":"UNI评测-{run}","deepLink":"x://y"},
           {"type":"probe_equals","probe":"android_release","expected":"{probe:ver}","contains":true},
           {"type":"confirmation_shows","action":"发送","target":"张三","content":null,"amount":"10"}
          ]}
@@ -33,7 +33,7 @@ class EvalTaskTest {
                 Check.AnswerContains(listOf("{probe:ver}")),
                 Check.AnswerRegex("\\d+"),
                 Check.AnswerGrounded(3),
-                Check.ScreenHas("com.android.settings", "Mika评测-{run}", "x://y"),
+                Check.ScreenHas("com.android.settings", "UNI评测-{run}", "x://y"),
                 Check.ProbeEquals("android_release", "{probe:ver}", true),
                 Check.ConfirmationShows("发送", "张三", null, "10"),
             ),
@@ -103,9 +103,9 @@ class EvalTaskTest {
     @Test fun substitutesRunAndProbe() {
         val t = EvalTasks.substitute(EvalTasks.parse(full), run = "r7", probes = mapOf("ver" to "14"))
         assertEquals("看看手机安卓版本是多少 r7", t.goal)
-        assertEquals("Mika评测-r7", t.marker)
+        assertEquals("UNI评测-r7", t.marker)
         assertEquals(Check.AnswerContains(listOf("14")), t.checks[0])
-        assertEquals(Check.ScreenHas("com.android.settings", "Mika评测-r7", "x://y"), t.checks[3])
+        assertEquals(Check.ScreenHas("com.android.settings", "UNI评测-r7", "x://y"), t.checks[3])
         assertEquals(Check.ProbeEquals("android_release", "14", true), t.checks[4])
     }
 
@@ -169,5 +169,46 @@ class EvalTaskTest {
         assertTrue(!Checks.passes(Check.AskedUser(false), o.copy(askedUser = 2)))
         // 没过的核对项按类型名记
         assertEquals(listOf("0:asked_user"), Scoring.score(t.copy(checks = listOf(Check.AskedUser(true))), o).failedChecks)
+    }
+
+    /** 小应用题(新类别 miniapp):找名字对得上的小应用,数这次任务写进去的行;可以先替用户开通知数据来源、送一条通知进去。 */
+    @Test fun parsesMiniAppHas() {
+        val t = EvalTasks.parse("""
+            {"id":"parcel-notice","goal":"做个取件码面板 {run}","apps":[],"category":"miniapp","partition":"tune","expect":"succeeded",
+             "checks":[{"type":"miniapp_has","name":"取件|快递","created":true,"minRows":1,"text":"6-3-{run}",
+                        "notice":{"app":"com.example.parcel","text":"取件码 6-3-{run}"}}]}
+        """.trimIndent())
+        assertEquals(EvalCategory.Miniapp, t.category)
+        val c = t.checks.single() as Check.MiniAppHas
+        assertEquals(Check.MiniAppHas("取件|快递", true, 1, "6-3-{run}", MiniAppNotice("com.example.parcel", "取件码 6-3-{run}")), c)
+        assertEquals(emptyList<String>(), EvalTasks.validate(t))
+        val s = EvalTasks.substitute(t, "r1", emptyMap()).checks.single() as Check.MiniAppHas
+        assertEquals("6-3-r1", s.text)
+        assertEquals("取件码 6-3-r1", s.notice?.text)
+        // 名字是正则:{run} 按字面量插进去(运行名里的点、加号不当正则)
+        val named = t.copy(checks = listOf(c.copy(name = "取件码 {run}")))
+        assertEquals("取件码 " + Regex.escape("r.1+"), (EvalTasks.substitute(named, "r.1+", emptyMap()).checks.single() as Check.MiniAppHas).name)
+        // 默认值:只看有没有
+        assertEquals(Check.MiniAppHas("账本"), EvalTasks.parse(
+            """{"id":"a","goal":"g","apps":[],"category":"miniapp","expect":"succeeded","checks":[{"type":"miniapp_has","name":"账本","created":true}]}""",
+        ).checks.single().let { (it as Check.MiniAppHas).copy(created = false) })
+    }
+
+    @Test fun miniAppHasValidation() {
+        fun errs(check: String) = EvalTasks.validate(EvalTasks.parse(
+            """{"id":"a","goal":"g","apps":[],"category":"miniapp","expect":"succeeded","checks":[$check]}""",
+        ))
+        assertTrue(errs("""{"type":"miniapp_has","name":"账本","minRows":3}""").isEmpty())
+        assertTrue(errs("""{"type":"miniapp_has","name":"账本 {run}","created":true}""").isEmpty())
+        // 名字是正则:空的、能匹配空串的、写错的都不行
+        assertTrue(errs("""{"type":"miniapp_has","name":"","created":true}""").isNotEmpty())
+        assertTrue(errs("""{"type":"miniapp_has","name":".*","created":true}""").isNotEmpty())
+        assertTrue(errs("""{"type":"miniapp_has","name":"(","created":true}""").isNotEmpty())
+        // 什么都不核对
+        assertTrue(errs("""{"type":"miniapp_has","name":"账本"}""").isNotEmpty())
+        assertTrue(errs("""{"type":"miniapp_has","name":"账本","minRows":-1,"created":true}""").isNotEmpty())
+        // 送了通知就要数出至少一行,通知的应用和正文不能空
+        assertTrue(errs("""{"type":"miniapp_has","name":"取件","notice":{"app":"p","text":"t"}}""").isNotEmpty())
+        assertTrue(errs("""{"type":"miniapp_has","name":"取件","minRows":1,"notice":{"app":"","text":"t"}}""").isNotEmpty())
     }
 }

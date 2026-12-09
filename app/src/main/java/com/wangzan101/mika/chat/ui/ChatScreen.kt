@@ -1,9 +1,11 @@
 package com.wangzan101.mika.chat.ui
 
 import androidx.compose.foundation.gestures.scrollBy
+import com.wangzan101.mika.export.ExportConversationDialog
 import com.wangzan101.mika.core.agent.QuoteMessage
 import com.wangzan101.mika.ui.components.DirectionalIcon
 import com.wangzan101.mika.ui.components.GlassSurface
+import com.wangzan101.mika.ui.theme.MikaShapes
 import com.wangzan101.mika.voicecall.ui.CallRecordsSheet
 import android.graphics.Bitmap
 import android.widget.Toast
@@ -11,6 +13,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -226,6 +231,7 @@ fun ChatScreen(
     var showUsage by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
     var showRecords by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
     var showTasks by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
+    var showExport by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
     var showChecklists by remember(ui.conversationId) { mutableStateOf(false) }
     var checklistIncoming by remember(ui.conversationId) { mutableStateOf<ChecklistSource?>(null) }
     var pendingChecklistDraft by remember(ui.conversationId) { mutableStateOf<String?>(null) }
@@ -233,6 +239,7 @@ fun ChatScreen(
     // 面板开着时选照片会把首页的草稿提升成对话(id 从 null 变成新值),所以不跟对话 id 绑;换对话时用户本来就会先关掉
     var showPlus by rememberSaveable { mutableStateOf(false) }
     var showMainModel by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
+    var showThinking by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var saveTaskPrompt by remember(ui.conversationId) { mutableStateOf<String?>(null) }
@@ -247,16 +254,12 @@ fun ChatScreen(
             fillTaskPrompt = task.prompt
         } else fillDraft(task.prompt)
     }
-    // 推广卡点了直接发;输入框里已经有草稿、附件或引用,或者此刻发不出去(还没配好模型、正在学习……)时,退回填进输入框
-    val sendTask: (RecommendedTask) -> Unit = { task ->
-        val now = vm.ui.value
-        val clean = now.input.isEmpty() && now.attachments.isEmpty() && now.quote == null
-        if (!clean || !vm.send(task.prompt, check)) pickTask(task)
-    }
     var retryFailures by remember { mutableStateOf<Pair<String, String>?>(null) }
     var voiceHolding by remember { mutableStateOf(false) }
     var editRequest by remember { mutableIntStateOf(0) }
     var composerHeight by rememberSaveable { mutableIntStateOf(0) }
+    // 输入框有没有焦点:空对话的星云和示例跟它同步进退(收键盘的动画不用等)
+    var composerFocused by remember { mutableStateOf(false) }
     var topHeight by rememberSaveable { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val listState = rememberLazyListState()
@@ -270,6 +273,9 @@ fun ChatScreen(
         if (jumpHighlight == active) jumpHighlight = null
     }
 
+    var confirmEditSave by remember(ui.conversationId) { mutableStateOf(false) }
+    var confirmResendTurn by remember(ui.conversationId) { mutableStateOf<Int?>(null) }
+    androidx.activity.compose.BackHandler(enabled = ui.editing != null && !confirmEditSave) { vm.cancelEditMessage() }
     var cardFlash by remember { mutableStateOf<CardFlash?>(null) }
     LaunchedEffect(cardFlash) {
         val active = cardFlash ?: return@LaunchedEffect
@@ -427,20 +433,23 @@ fun ChatScreen(
     /** 空对话:只有问候和推荐卡片,左右不套消息列表那圈留白,由卡片自己和输入栏对齐。 */
     val emptyConversation = ui.exchanges.isEmpty() && ui.blocked == null && calls.isEmpty()
     PageBackground {
-        CompositionLocalProvider(LocalMessageMenu provides menuHost) {
+        CompositionLocalProvider(
+            LocalMessageMenu provides menuHost,
+            LocalResendEditedTurn provides { idx -> if (vm.editableTurn("u$idx") != null) confirmResendTurn = idx },
+        ) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("chat-list").behindMenu(menuOpen) { lift.value }.voiceDim(voiceHolding, reduceMotion).glassSource(backdrop),
                 state = listState,
                 contentPadding = with(density) {
                     PaddingValues(
                         start = if (emptyConversation) 0.dp else 16.dp, end = if (emptyConversation) 0.dp else 16.dp,
-                        top = topHeight.toDp() + 4.dp, bottom = composerHeight.toDp() + 12.dp,
+                                        top = topHeight.toDp() + 4.dp, bottom = composerHeight.toDp() + if (emptyConversation) 0.dp else 12.dp,
                     )
                 },
             ) {
                 if (emptyConversation) {
                     item("empty") {
-                        EmptyState(ui.conversationId, Modifier.fillParentMaxHeight(), reduceMotion = reduceMotion, onPick = pickTask, onSend = sendTask)
+                        EmptyState(ui.conversationId, Modifier.fillParentMaxHeight(), reduceMotion = reduceMotion, fieldFocused = composerFocused, onPick = pickTask)
                     }
                 }
                 ui.exchanges.forEachIndexed { i, ex ->
@@ -493,7 +502,7 @@ fun ChatScreen(
                             if (!adaptive.hasNavigation || screenDocked) {
                                 TopBarIcon(MikaIcons.Menu, stringResource(R.string.chat_menu), "chat-menu", badge = others.isNotEmpty(), onClick = onOpenDrawer)
                             }
-                            TopBarIcon(MikaIcons.New, stringResource(R.string.chat_new), "chat-new", enabled = vm.canSwitch()) { vm.newConversation() }
+                            TopBarIcon(MikaIcons.New, stringResource(R.string.chat_new), "chat-new") { vm.newConversation() }
                         }
                     }
                     GlassSurface(backdrop = backdrop, modifier = Modifier.align(Alignment.Center), shape = TopBarShape) {
@@ -510,11 +519,12 @@ fun ChatScreen(
                                 TopBarIcon(MikaIcons.Handset, stringResource(R.string.voicecall_menu), "chat-call", onClick = onVoiceCall)
                             }
                             ChatMoreMenu(
-                                backdrop, canSwitch = vm.canSwitch(),
+                                backdrop,
                                 onNew = { vm.newConversation() },
                                 onRecords = { showRecords = true },
                                 onTasks = { showTasks = true },
                                 onCallSettings = openCallSettings,
+                                onExport = { showExport = true }.takeIf { ui.conversationId != null && ui.exchanges.isNotEmpty() },
                                 bare = true,
                             )
                         }
@@ -548,7 +558,7 @@ fun ChatScreen(
             onText = vm::input,
             mode = ui.composer,
             hasHistory = ui.exchanges.isNotEmpty(),
-            onSend = { vm.send(input, check) },
+            onSend = { vm.submitComposer(check) { confirmEditSave = true } },
             onStop = vm::stopAll,
             working = ui.deskTasks.any { it.inProgress } || ui.exchanges.any { it.deskReply != null && it.status == ExchangeStatus.Working },
             queued = ui.queued,
@@ -572,19 +582,18 @@ fun ChatScreen(
             reduceMotion = reduceMotion,
             onRemove = vm::removeAttachment,
             onDismissRejected = vm::dismissRejected,
+            onFieldFocusChanged = { composerFocused = it },
             quote = ui.quote,
             onRemoveQuote = vm::clearQuote,
+            editing = ui.editing,
+            onCancelEdit = { confirmEditSave = false; vm.cancelEditMessage() },
             mainModel = ui.mainModel,
             onMainModel = { showMainModel = true },
+            onResetMainModel = { vm.chooseMainModel(null) },
             voice = voice,
             // 说的话接在已有的字后面;任务在跑时先作为补充消息排队
             onVoiceText = { vm.input(HoldToTalk.join(vm.ui.value.input, it)) },
-            // 松开在「在听」卡片里:接上已有的字直接发出;发不出去(比如还在导入附件)就留在输入框里
-            onVoiceSend = {
-                val text = HoldToTalk.join(vm.ui.value.input, it)
-                vm.input(text)
-                vm.send(text, check)
-            },
+            onVoiceSend = { spoken -> vm.submitComposer(check, spoken) { confirmEditSave = true } },
             onPickSpeech = openSpeechModel,
             onOpenVoicePacks = openVoicePacks,
             steerTarget = null,
@@ -593,6 +602,7 @@ fun ChatScreen(
             deskTasks = ui.deskTasks,
             onStopTask = vm::cancelDeskTask,
             onTaskDetail = openDeskTask,
+            onTaskJump = vm::openConversation,
         )
 
         val pipOccupiesCorner = !screenDocked && pip.visible && pip.mode != PipMode.Done
@@ -633,9 +643,15 @@ fun ChatScreen(
                 onDismiss = { showMainModel = false },
             )
         }
+        if (showThinking) {
+            ThinkingLevelDialog(ui = ui.mainModel, onPick = vm::chooseReasoningEffort, onDismiss = { showThinking = false })
+        }
         if (showPlus) {
             ChatPlusSheet(
                 selected = ui.attachments,
+                mainModel = ui.mainModel,
+                onMainModel = { showPlus = false; showMainModel = true },
+                onThinking = { showPlus = false; showThinking = true },
                 onDismiss = { showPlus = false },
                 onPicked = { uris ->
                     vm.attach(uris, ui.conversationId)
@@ -678,6 +694,11 @@ fun ChatScreen(
         // 面板里的「当前模型」跟着本对话在主模型入口里存的选择走,和这个对话下一次任务用的一致
         if (showUsage) ConversationUsageSheet(ui.conversationId, onDismiss = { showUsage = false }, onOpenUsage = openUsage,
             mainOverride = ui.mainModel.override)
+    if (showExport) {
+        ui.conversationId?.let { id ->
+            ExportConversationDialog(id, ChatCopy.title(ui.exchanges), onDismiss = { showExport = false })
+        }
+    }
     if (showRecords) {
         CallRecordsSheet(
             callLog, current = callLog.lastOrNull { it.endMs == null }?.id.orEmpty(),
@@ -752,12 +773,13 @@ fun ChatScreen(
             val canEdit = input.isBlank() && ui.quote == null && ui.attachments.isEmpty() && !ui.importing
             val branchTurn = vm.branchTurn(m.key)
             val retryTurn = vm.retryTurn(m.key)
+            val editableUser = vm.editableTurn(m.key)
             MessageMenu(
                 m, progress = { lift.value },
                 onSaveTask = if (recommendationStore != null && m.from == QuoteMessage.From.You && m.text.isNotBlank()) ({
                     closeMenu { saveTaskPrompt = m.text }
                 }) else null,
-                onSaveChecklist = if (checklistStore != null && m.from == QuoteMessage.From.Mika && m.text.isNotBlank() && ui.conversationId != null) ({
+                onSaveChecklist = if (checklistStore != null && m.from == QuoteMessage.From.UNI && m.text.isNotBlank() && ui.conversationId != null) ({
                     closeMenu {
                         checklistIncoming = ChecklistSource(ui.conversationId!!, m.key, m.text)
                         showChecklists = true
@@ -815,9 +837,15 @@ fun ChatScreen(
                         }
                     }
                 } },
-                onEdit = if (pending != null && canEdit && editableSteer(pending.text)) ({ closeMenu {
-                    vm.editSteer(pending.id)?.let { editRequest++ }
-                } }) else null,
+                onEdit = when {
+                    pending != null && canEdit && editableSteer(pending.text) -> ({ closeMenu {
+                        vm.editSteer(pending.id)?.let { editRequest++ }
+                    } })
+                    pending == null && editableUser != null -> ({ closeMenu {
+                        if (vm.startEditMessage(editableUser)) editRequest++
+                    } })
+                    else -> null
+                },
                 onWithdraw = pending?.let { n -> ({ closeMenu { vm.withdrawSteer(n.id) } }) },
             )
         }
@@ -829,6 +857,58 @@ fun ChatScreen(
             title = { Text(stringResource(R.string.chat_branch_attachments_skipped)) },
             text = { Text(details) },
             confirmButton = { TextButton({ retryFailures = null }) { Text(stringResource(R.string.ok_got_it)) } },
+        )
+    }
+
+    if (confirmEditSave) ui.editing?.let { editing ->
+        MikaDialog(
+            onDismissRequest = { confirmEditSave = false },
+            title = { Text(stringResource(R.string.chat_edit_save_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (editing.hasLaterTurns) R.string.chat_edit_resend_warning_later
+                        else R.string.chat_edit_resend_warning_reply,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    confirmEditSave = false
+                    vm.saveEditAndResend(check)
+                }) { Text(stringResource(R.string.chat_edit_save_and_resend)) }
+            },
+            dismissButton = {
+                TextButton({
+                    confirmEditSave = false
+                    vm.saveEditOnly()
+                }) { Text(stringResource(R.string.chat_edit_save_only)) }
+            },
+        )
+    }
+
+    confirmResendTurn?.let { turnIndex ->
+        val hasLater = turnIndex < ui.exchanges.lastIndex
+        MikaDialog(
+            onDismissRequest = { confirmResendTurn = null },
+            title = { Text(stringResource(R.string.chat_resend_edited_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (hasLater) R.string.chat_edit_resend_warning_later
+                        else R.string.chat_edit_resend_warning_reply,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    confirmResendTurn = null
+                    vm.resendEditedTurn(turnIndex, check)
+                }) { Text(stringResource(R.string.chat_edited_resend)) }
+            },
+            dismissButton = {
+                TextButton({ confirmResendTurn = null }) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
 
@@ -919,6 +999,20 @@ fun ChatScreen(
                 ) { Text(stringResource(R.string.cancel)) }
             },
         )
+    }
+}
+
+/** 发送键与「松开 发送」共用入口。先填入转写，再按提交时的编辑状态处理。 */
+internal fun ChatViewModel.submitComposer(check: Prerequisites.Check, spoken: String? = null, confirmEdit: () -> Unit) {
+    if (spoken != null) input(HoldToTalk.join(ui.value.input, spoken))
+    val current = ui.value
+    val editing = current.editing
+    when {
+        editing == null -> send(current.input, check)
+        sending.editBlocked() -> return
+        !hasPendingEditChanges() -> saveEditOnly()
+        editing.hasReply || editing.hasLaterTurns -> confirmEdit()
+        else -> saveEditAndResend(check)
     }
 }
 

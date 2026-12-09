@@ -3,9 +3,8 @@
     <string name="notif_channel_prepare">Arka plan kurulumu</string>
     <string name="notif_preparing">UNI hazırlanıyor</string>
     <string name="notif_result_title">UNI görev sonucu</string>
-    <string name="parallel_second_display_failed">İkinci bir sanal ekran oluşturulamadı, bu yüzden şimdilik aynı anda yalnızca bir görev çalışıyor</string>
-    <string name="parallel_needs_14">Aynı anda birkaç görev çalıştırmak Android 14 veya üstü gerektirir</string>
-    <string name="parallel_low_ram">Bu telefonda az bellek var, bu yüzden aynı anda bir görev çalışıyor</string>
+    <string name="parallel_needs_14">Telefonu aynı anda birkaç görev için kullanmak Android 14 veya üstü gerektirir</string>
+    <string name="parallel_low_ram">Bu telefonda az bellek var, bu yüzden aynı anda tek bir uygulama kullanılır</string>
     <string name="skill_suspended">Bu beceri son zamanlarda çalışmıyor, bu yüzden duraklatıldı: %1$s</string>
     <string name="skill_verified">Beceri işe yaradı, artık normal kullanımda: %1$s</string>
     <string name="skill_learned">UNI bir beceri öğrendi: %1$s</string>
@@ -21,6 +20,7 @@
     <string name="gate_finish_app">\“%1$s\” ekranda size ihtiyaç duyuyor. Bitince Devam et\'e dokunun</string>
     <string name="gate_finish_unknown">Yeni açılan uygulama ekranda size ihtiyaç duyuyor. Bitince Devam et\'e dokunun</string>
     <string name="gate_moved_away">Bu uygulamayı siz açtınız. Bitince Devam et\'e dokunun</string>
+    <string name="gate_moved_away_gave_up">Bu uygulamayı siz açtınız. %1$d dakika boyunca Devam et\'e dokanulmadı, bu yüzden görev durdu.</string>
     <string name="gate_move_back_failed">Uygulama UNI\'nın ekranına geri taşınamadı. Yeniden denemek için Devam et\'e dokunun</string>
     <string name="gate_shell_down">Telefon kontrolü bağlantısı koptu. Yeniden bağlanınca Devam et\'e dokunun (veya Ayarlar\'da düzeltin)</string>
     <plurals name="queue_ahead">
@@ -28,9 +28,11 @@
         <item quantity="other">Sırada: %1$d görev önde</item>
     </plurals>
     <string name="fail_no_main_model">Henüz kullanılabilir ana model yok. Ayarlar\'da araç çağıran bir model ekleyin.</string>
-    <string name="fail_model_untested">Ana model henüz %1$s üzerinde bir testi geçmedi. Ayarlar › Modeller › %1$s\'e gidin ve kontrol etmek için \“Tekrar test et\”e dokunun.</string>
+    <string name="fail_model_untested">Ana model henüz %1$s üzerinde bir testi geçmedi. Ayarlar › Model › %1$s\'e gidin ve kontrol etmek için \“Tekrar test et\”e dokunun.</string>
     <string name="fail_no_web">Bu cihazda web kullanılamıyor, bu yüzden koşul denetimi çalışamaz</string>
     <string name="task_waiting_display">Sırada: diğer görev bitince başlar</string>
+    <string name="task_waiting_seat">“%1$s” telefonla işini bitirene kadar bekleniyor</string>
+    <string name="task_waiting_seat_other">Başka bir görev telefonla işini bitirene kadar bekleniyor</string>
     <string name="task_no_phone_helper">Telefon kontrolü hazır değil. UNI\'da \“Telefon kontrolünü kur\”u tamamlayın. Web ve dosya görevleri etkilenmez.</string>
     <string name="task_no_a11y">UNI\'nın erişilebilirlik hizmeti kapalı. Sistem ayarlarında Erişilebilirlik altında UNI\'yı açın.</string>
     <string name="task_a11y_not_running">UNI\'nın erişilebilirlik hizmeti etkin, ancak Android onu bağlamadı. Sistem ayarlarında Erişilebilirlik altında UNI\'yı kapatıp yeniden açın. Android engelliyorsa, önce UNI\'nın uygulama bilgisinde kısıtlı ayarlara izin verin.</string>
@@ -57,7 +59,7 @@
     <string name="task_too_old">Telefon uygulama kontrolü Android 12 veya üstü gerektirir. Sohbet, web ve korumalı alan görevleri yine de kullanılabilir.</string>
     <string name="task_shell_died">Telefon kontrolü yardımcısının bağlantısı koptu ve sanal ekran kapandı. Yeniden bağlanınca tekrar deneyin.</string>
     <string name="task_running">Çalışıyor</string>
-    <string name="channel_task_accepted">Anlaşıldı — göreviniz kaydedildi.</string>
+    <string name="channel_task_accepted">UNI düşünüyor…</string>
     <string name="task_step_note">Adım %1$d: %2$s</string>
     <string name="task_wait_unlock">Kilit açılması bekleniyor</string>
     <string name="task_wait_unlock_body">Telefonunuzun kilidini açınca devam eder</string>
@@ -85,14 +87,7 @@
     <string name="trigger_failed_streak">Zamanlanmış görev art arda %1$d kez başarısız oldu</string>
     <string name="trigger_failed_streak_hint">Bu planı Zamanlanmış görevler sayfasından duraklatabilir veya değiştirebilirsiniz.</string>
     <string name="chip_thinking">Düşünüyor</string>
-    <string name="chip_read_screen">Okunuyor</string>
-    <string name="chip_browse">Göz atılıyor</string>
-    <string name="chip_use_phone">Telefonda</string>
-    <string name="chip_wait_app">Uygulama bekleniyor</string>
     <string name="chip_take_over">Devral</string>
-    <string name="chip_done">Bitti: %1$d</string>
-    <string name="chip_route_step">Adım %1$d/%2$d</string>
-    <string name="chip_count">%1$d/%2$d</string>
     <string name="task_no_phone_helper_shizuku">Telefon kontrolü hazır değil. Shizuku\'yu başlatın ve UNI\'ya izin verin (veya Ayarlar\'daki Telefon kontrolünü kontrol edin). Web ve dosya görevleri etkilenmez.</string>
     <string name="task_video_submitted">Video işi gönderildi</string>
     <string name="task_video_queued">Video işi sırada</string>

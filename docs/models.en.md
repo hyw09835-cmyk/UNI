@@ -24,7 +24,7 @@ Subscribe to [OpenDesign Go](https://go.open-design.ai/) and create a workspace 
 
 ## Check task cost
 
-When using the official DeepSeek API, turn on **Show task cost** under **Settings › Task running**. After a new task ends, the estimate appears in Chinese yuan next to the token count. UNI uses the official price table and the usage recorded for the task. It shows a range during possible weekday peak hours and marks estimates as partial when some requests cannot be priced. Check your DeepSeek bill for the final charge.
+When using the official DeepSeek API, turn on **Show task cost** under **Settings › Preferences › Task running**. After a new task ends, the estimate appears in Chinese yuan next to the token count. UNI uses the official price table and the usage recorded for the task. It shows a range during possible weekday peak hours and marks estimates as partial when some requests cannot be priced. Check your DeepSeek bill for the final charge.
 
 ## Jev decision model (optional)
 
@@ -44,13 +44,13 @@ Missing candidates, ambiguous parameters, low probabilities, errors and timeouts
 
 ## Speech to text
 
-The fourth role, used when you hold to talk; pick it under Settings › Models › Voice input. By default it uses the phone's built-in speech recognition, which shows words as you speak and costs nothing. If the phone has none, or it is not accurate enough, pick a provider's speech model: it transcribes after you finish speaking and uses your quota. The list only shows models whose names look like speech models; for anything else, type the model name in by hand under that provider. Picking runs a short test transcription of silence and only selects the model if it works; otherwise you see why right away. If the phone's recognizer never responds when you hold to talk, UNI tells you and points you here; it never switches to a paid model by itself.
+The fourth role, used when you hold to talk; pick it under Settings › Models › Voice › Voice input. By default it uses the phone's built-in speech recognition, which shows words as you speak and costs nothing. If the phone has none, or it is not accurate enough, pick a provider's speech model: it transcribes after you finish speaking and uses your quota. The list only shows models whose names look like speech models; for anything else, type the model name in by hand under that provider. Picking runs a short test transcription of silence and only selects the model if it works; otherwise you see why right away. If the phone's recognizer never responds when you hold to talk, UNI tells you and points you here; it never switches to a paid model by itself.
 
 ### Offline voice packs
 
 If the phone has no usable built-in recognition and you don't want to use a provider's speech model, download an offline voice pack: recognition runs on the phone, hold to talk works without a network, your voice never leaves the phone and no quota is used.
 
-- **Where**: Settings › Models › Voice input › Offline voice packs. Each pack has a card with the languages it recognizes, its size and license; the one recommended for your app language comes first, marked “Recommended”. Only 64-bit ARM (arm64) phones are supported; other phones say so.
+- **Where**: Settings › Models › Voice › Voice input › Offline voice packs. Each pack has a card with the languages it recognizes, its size and license; the one recommended for your app language comes first, marked “Recommended”. Only 64-bit ARM (arm64) phones are supported; other phones say so.
 - **Download**: tap “Download”. Sources are tried in order: your GitHub mirrors from About (when turned on), UNI's release page, then the model's original repository (HuggingFace, at a fixed version); downloads go through Settings › Network proxy. On mobile data or a hotspot you are asked first, with the size. You can cancel at any time and download again later.
 - **Import from files**: if the phone can't download, or is fully offline, tap “Copy download links”, download the files on a computer (as one zip, or as separate files), copy them to the phone and tap “Import from files”.
 - **Downloaded or imported, every file must match the size and checksum built into the app** before the pack is installed; if one doesn't, you're told which.
@@ -59,6 +59,34 @@ If the phone has no usable built-in recognition and you don't want to use a prov
 - **Calls don't use voice packs**: in-app calls and AI phone calls keep their own recognition, and their lists don't show voice packs.
 - **Traditional Chinese**: when the language is Traditional Chinese, the recognized text currently comes out in Simplified Chinese.
 - Deleting a pack that voice input is using switches it back to Auto.
+
+## Voice services
+
+Models for voice input, reading replies aloud and voice calls are all managed under Settings › Models › Voice › Voice services. Enter a key once per service, and all its listen, speak and realtime models become available.
+
+- **This phone · free**: the phone's built-in speech recognition and system text-to-speech. Nothing to fill in.
+- **From chat accounts**: if a chat provider you already added under Models shares its key with a voice service, that service's voice models are listed here automatically, marked "Automatic", and use the chat account's key, so you don't enter it again. Services whose keys aren't shared are not listed: a Volcano Ark (text) key and a Doubao speech console key are different, and a Zhipu Coding Plan key does not include voice; an Alibaba Cloud Bailian Token Plan key only works for one-shot recognition.
+- **Built in — just add a key**:
+
+| Service | What it does | What to enter |
+| --- | --- | --- |
+| Alibaba Cloud Bailian | Speech input (including streaming), read aloud | API key, region (Beijing / Singapore), workspace (optional) |
+| Volcano Engine | Doubao speech input (streaming), Doubao read aloud, Doubao realtime calls | API key, or App ID plus Access Token |
+| MiniMax | Read aloud | API key, region |
+| SiliconFlow | Speech input, read aloud | API key |
+| Zhipu | Speech input, read aloud | API key |
+| Xiaomi MiMo | Read aloud | API key |
+| Tencent Cloud | Speech input (including 8k phone audio), read aloud | SecretId, SecretKey |
+| iFlytek | Speech input, read aloud | App ID, API key, APISecret |
+| OpenAI | Speech input, read aloud, realtime calls | API key |
+| Google Gemini | Speech input, read aloud | API key |
+| Azure Speech | Speech input, read aloud | API key, region (such as eastasia) |
+| ElevenLabs | Speech input, read aloud | API key |
+| Deepgram | Speech input, read aloud | API key |
+| Groq | Speech input, read aloud | API key |
+
+- Most services can fetch their full model list; for the others, use the built-in models or type a model name.
+- **Advanced**: "OpenAI-compatible service" takes an address and a key and covers speech input, read aloud and realtime voice; "Self-hosted recognition" is a streaming recognition service on your own network, address only, no account; there is also "Custom".
 
 ## Sign in with an account (no key needed)
 
@@ -80,6 +108,8 @@ DeepSeek, Kimi, and SiliconFlow show the account balance. OpenRouter shows how m
 
 Models on ChatGPT sign-in, xAI sign-in, and the Responses API can adjust **Reasoning effort** below each role card; OpenAI-compatible, Anthropic Messages, and Gemini models can too when the provider's model list states the levels for that model. The default leaves the choice to the provider. "Use main model" inherits its effort; explicitly picking the same model lets each role use a different effort. Options come from the provider's model list when available (the Anthropic model list states each model's levels; models that only take a thinking budget get none). Without listed levels, only Responses models get generic manual options, subject to server support; OpenAI-compatible, Anthropic, and Gemini models are not guessed. Higher effort usually takes longer and uses more tokens.
 
+To change the effort for one conversation only, tap "＋" › "Thinking effort" in that chat (shown only when the current main model has levels). It applies to the next task in this chat; "Default" follows the main model's effort in Settings. "Change model" in the same panel picks a main model just for this chat.
+
 ## Response speed
 
 In **Settings → Models → Providers**, open your OpenAI (API key) or ChatGPT provider and tap a model. Under **Use as**, select **Response speed**. Default uses the server setting. Choose Fast or Ultrafast to request that tier. The choice is saved per provider and model and applies to every role that uses that model. Availability depends on the model, project, or ChatGPT plan, and faster tiers may use more of your API or plan budget. If the server rejects a tier, select Default again.
@@ -96,7 +126,7 @@ When adding a provider choose "Custom" (自定义); the base URL may start with 
 
 ## Network proxy
 
-If you need a proxy to reach a model service but don't want a system-wide VPN, enter an address in **Settings › Network proxy**: `http://host:port` or `socks5://host:port` (`socks5h` works too; host names are resolved by the proxy). For a proxy that needs a login, write `http://user:password@host:port`. The address is stored encrypted on the phone; the screen only shows the scheme, host and port.
+If you need a proxy to reach a model service but don't want a system-wide VPN, enter an address in **Settings › Advanced › Network proxy**: `http://host:port` or `socks5://host:port` (`socks5h` works too; host names are resolved by the proxy). For a proxy that needs a login, write `http://user:password@host:port`. The address is stored encrypted on the phone; the screen only shows the scheme, host and port.
 
 - Goes through the proxy: model requests (chat, speech to text, connection tests), model lists, provider allowance checks, token exchange when you sign in with an account, in-app update downloads, the in-app browser, and commands in Files & computing environment (while network access is on there).
 - Always direct: addresses on this phone or your LAN (localhost, 127.x, 10.x, 172.16–31.x, 192.168.x, 100.64–127.x, names ending in `.local` or `.lan`, and single-word machine names), so local models such as Ollama or LM Studio keep working.
@@ -104,21 +134,36 @@ If you need a proxy to reach a model service but don't want a system-wide VPN, e
 - `https://` proxies (an encrypted connection to the proxy itself) are only used by commands in Files & computing environment; UNI's own connections stay direct. Use `http://` or `socks5://` to cover everything.
 - The in-app browser uses the proxy only if the phone's WebView supports a per-app proxy, and it can't use a SOCKS proxy that needs a login. In those cases the settings row says the browser connects directly.
 
-## API key pool and auto-rotation
+## Multiple API keys and rotation
 
-You can add multiple API keys for any provider by separating them with newlines, commas, or semicolons in the API key field, or using the "Add API Key" button under the provider's details page.
+A provider can have several keys: separate them with commas, semicolons or new lines in the API key field, or tap "Add API Key" in the provider's details.
 
-- **Round-robin load balancing**: When multiple healthy keys are active, UNI rotates requests evenly across the pool, multiplying your rate limit and token throughput.
-- **Sub-50ms failover on rate limits**: If a key hits an `HTTP 429` (rate limit) or `401`/`403` (quota exhausted or invalid), UNI traps the failure, puts the affected key on a temporary cooldown (honoring the server's `Retry-After` header or a default 60s cooldown), and seamlessly swaps to the next key in `<50ms` without interrupting your task.
-- **Auto-unfreeze**: Once a key's cooldown period ends, it automatically returns to active rotation.
+- With several usable keys, requests take turns across them.
+- When a key is rejected, that request is sent again with the next key, trying each key at most once. A key that got `429` (rate limit) cools down for a while (the provider's `Retry-After`, or 60 seconds if none is given) and rejoins the rotation when the cooldown ends. A key that got `401` or `403` (invalid or blocked) is marked unusable and does not recover on its own.
+- If every key has been tried and rejected, the error is handled as before (passed to a fallback model if you have one).
 
-## Multi-model waterfall and fallback
+## Fallback models
 
-To prevent tasks from failing when a provider encounters capacity outages, service degradations, or prompt token limits (e.g. `HTTP 413` or `5xx` errors):
+Under a role card in **Settings › Models** you can add fallback models for the main model and other roles, in order; they take over when the main model is unavailable.
 
-- UNI supports configuring secondary and tertiary fallback models under each role.
-- If all keys for your primary model fail or the provider is temporarily unavailable, execution cascades down your waterfall chain automatically.
-- Once primary keys recover from their cooldown, subsequent tasks automatically ascend back to your primary model.
+- Rate limits, server 5xx errors, network errors, an invalid key, exhausted quota, a missing or unavailable model, no tool support or an expired sign-in move on to the next fallback. Content refusals, an over-long context and malformed requests do not; the error is reported as is.
+- Once a task has switched to a fallback, the rest of that task uses it; the next task starts from the main model again.
+- If the whole chain fails, the error says what went wrong with the main model and with each fallback.
+
+## Model groups
+
+Put several models, from different providers if you like, into a group. Wherever you pick the main, vision or light model, groups are listed next to single models and can be picked directly.
+
+- **Where**: "Model groups" on the Settings › Models page. A new group gets a name (for example "Main with fallback"), a strategy and members; members can be moved up or down to set priority, paused, given their own context setting, or removed.
+- **Strategies**:
+  - Switch in order (default): use the next model only when the previous one fails.
+  - Rotate by conversation: each new conversation is assigned a member and then stays on it.
+  - Fastest recently: prefer the member with the best recent success rate and latency.
+- **Keep one model per conversation**: on by default; switches only on failure, to avoid changing the prompt prefix.
+- **What happens on failure**: rate limits, server errors, network errors, an invalid key, exhausted quota, an unavailable model, no tool support or an expired sign-in first retry the same model, then move to the next member. Content refusals, an over-long context and malformed requests do not switch. A group only sends the request to another provider after a failure; the same request is never sent to several providers in parallel. If every member fails and the role also has fallback models, the fallbacks take over.
+- **Requirements**: a main-model group can only hold models that can call tools; a vision group needs at least one model that can see images.
+- **Privacy**: if a member fails, that request (screenshots included) may be sent to another provider in the group.
+- Deleting a group puts the roles that used it back to unset, none, or the main model.
 
 ## ChatGPT reports a workspace access error after switching accounts
 

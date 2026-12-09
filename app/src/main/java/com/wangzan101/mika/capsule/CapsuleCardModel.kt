@@ -57,7 +57,7 @@ sealed interface CardView {
     data class Kept(val page: KeptPage) : CardView
 }
 
-/** 卡片底部输入框里的话交给谁:插话给在跑的任务、回答 Mika 的提问、同一个对话接着说、空闲时开始说。 */
+/** 卡片底部输入框里的话交给谁:插话给在跑的任务、回答 UNI 的提问、同一个对话接着说、空闲时开始说。 */
 enum class CardInputKind { Steer, Answer, Continue, Start }
 
 data class CardInput(val hint: String, val kind: CardInputKind)
@@ -74,9 +74,10 @@ sealed interface CardContent {
     data class Takeover(val need: String, val body: String, val queueLine: String?, val canTakeOver: Boolean) : CardContent
 
     /** 要你同意一次花钱的操作(只能同意这一次):和对话页的确认卡片同一套字和编号 [key]。 */
-    data class Confirm(val title: String, val body: String, val key: Int) : CardContent
+    /** [taskWide] 时多给「这次任务内同类都允许」。 */
+    data class Confirm(val title: String, val body: String, val key: Int, val taskWide: Boolean = false) : CardContent
 
-    /** Mika 问你:给了 [options] 就列成按钮;没有选项的回答在 Mika 里打字(卡片里的输入下一步再做)。 */
+    /** UNI 问你:给了 [options] 就列成按钮;没有选项的回答在 UNI 里打字(卡片里的输入下一步再做)。 */
     data class Question(val prompt: String, val options: List<String>) : CardContent
 
     /** 等条件:为什么停;[resumable] 时给「继续」。 */
@@ -94,21 +95,22 @@ object CapsuleCards {
     val QUEUED_AHEAD: String get() = tr(R.string.card_queued_ahead)
 
     /**
-     * 展开时显示哪一件(只一件,没有列表,也不在卡片里切换;同时有别的事,到 Mika 的对话页看):
+     * 展开时显示哪一件(只一件,没有列表,也不在卡片里切换;同时有别的事,到 UNI 的对话页看):
      * 先是刚在卡片里发了话的那个对话([follow])的任务(进行中的优先),好让用户在卡片里看到回答;
      * 否则按 [runs] 的先后取第一件——[CapsuleModel.cardRuns] 已排成要你处理(接管、同意、回答)在前,再是进行中的,
      * 最后是刚结束、还没消失的;一件都没有时,任务结束后留下的那一页还在后台运行([kept])就是它的卡片,
      * 再没有是 [idle](为 null 就收起)。选出的那件是任务卡片还是对话卡片见 [taskCard]。
      *
      * [idle] 是用户此刻在的那个对话([CardView.Chat.current])时,别的对话里已结束、还挂着的结果不把卡片抢过去:
-     * 否则在对话页新开一个对话,点开胶囊看到的还是上一个对话的结果卡片。
+     * 否则在对话页新开一个对话,点开胶囊看到的还是上一个对话的结果卡片。跟着的对话([follow])里已结束的那件不在此列,照旧显示它的结果。
      */
     fun of(runs: List<CardRun>, follow: String? = null, idle: CardView.Chat? = null, kept: KeptPage? = null): CardView? {
         val pick = follow?.let { f ->
             runs.firstOrNull { it.run.conversationId == f && it.kind.active } ?: runs.firstOrNull { it.run.conversationId == f }
         } ?: runs.firstOrNull()
-        // 只顶掉「别的对话里已结束、还挂着」的那件;一件都没有时留下来那页照旧是它的卡片(见 kept 一路)
-        val elsewhere = idle?.current == true && pick != null && !pick.kind.active && pick.run.conversationId != idle.conversationId
+        // 只顶掉「别的对话里已结束、还挂着」的那件(跟着的对话除外);一件都没有时留下来那页照旧是它的卡片(见 kept 一路)
+        val elsewhere = idle?.current == true && pick != null && !pick.kind.active && pick.run.conversationId != idle.conversationId &&
+            pick.run.conversationId != follow
         if (elsewhere) return idle
         pick ?: return kept?.let(CardView::Kept) ?: idle
         return if (taskCard(pick)) CardView.Detail(pick, content(pick))
@@ -150,7 +152,7 @@ object CapsuleCards {
         is CardView.Kept -> card.page.conversationId
     }
 
-    /** 任务还在进行(干活中、Mika 问你、等条件)时输入框右边的停止键停哪件;别的时候为 null。 */
+    /** 任务还在进行(干活中、UNI 问你、等条件)时输入框右边的停止键停哪件;别的时候为 null。 */
     fun stopKey(card: CardView): String? {
         val (run, content) = when (card) {
             is CardView.Detail -> card.run to card.content
@@ -175,11 +177,11 @@ object CapsuleCards {
                 canTakeOver = r.ahead == 0 && r.kind == CapsuleKind.NeedTakeover,
             )
             is TaskState.WaitingConfirmation -> (ex?.status as? ExchangeStatus.NeedsConfirmation)
-                ?.let { CardContent.Confirm(it.title, it.body, it.key) }
+                ?.let { CardContent.Confirm(it.title, it.body, it.key, it.taskWide) }
                 // 还没推出这一问一答时(刚开始跟)用包名代替 App 名
                 ?: CardContent.Confirm(
                     ConfirmationCopy.title(s.request), ConfirmationCopy.detail(s.request, s.request.app),
-                    ConfirmationNotifier.requestKey(s),
+                    ConfirmationNotifier.requestKey(s), s.taskWide,
                 )
             is TaskState.WaitingInput -> CardContent.Question(s.prompt.trim(), s.options.orEmpty().filter(String::isNotBlank))
             is TaskState.Held -> CardContent.Held(s.reason.why.trim().ifEmpty { tr(R.string.capsule_hold) }, s.reason.resumable)

@@ -28,11 +28,11 @@
     <string name="browser_downloads">Downloads</string>
     <string name="browser_download_started">Downloading %1$s</string>
     <string name="browser_download_failed_start">Can’t download this file</string>
+    <string name="browser_download_too_large">This file is too large to download</string>
     <string name="browser_download_empty">No downloads yet</string>
     <string name="browser_download_running">Downloading…</string>
     <string name="browser_download_done">Downloaded</string>
     <string name="browser_download_failed">Download failed</string>
-    <string name="browser_download_open">Open</string>
     <string name="browser_download_cancel">Cancel download</string>
     <string name="browser_download_delete">Delete</string>
     <string name="browser_download_delete_q">Delete this download?</string>
@@ -44,7 +44,6 @@
     <string name="browser_permission_location">Location</string>
     <string name="browser_permission_allow">Allow</string>
     <string name="browser_permission_block">Block</string>
-    <string name="browser_no_download">The browser can’t download files yet.</string>
     <string name="browser_crashed">The page ran into a problem and was closed. You can open it again.</string>
     <string name="browser_logged_in">Signed in — UNI can use it for tasks too.</string>
     <string name="browser_desktop">Desktop</string>

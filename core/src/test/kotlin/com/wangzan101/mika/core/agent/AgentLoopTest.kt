@@ -1,5 +1,6 @@
 package com.wangzan101.mika.core.agent
 
+import com.wangzan101.mika.core.model.TokenEstimate
 import com.wangzan101.mika.core.safety.guard.DIAGNOSTIC_VERBS
 import com.wangzan101.mika.core.model.Author
 import com.wangzan101.mika.core.model.Capabilities
@@ -86,7 +87,7 @@ private val FIXED_RETRY = RetryPolicy(jitter = { 1.0 })
 class AgentLoopTest {
     /** 只有手机、展开了手机一组之后的系统提示词:几组的入口、交给用户的规矩、手机一段(去掉没提供的工具那几行)。 */
     private fun phoneOpenedPrompt(base: String) = listOf(
-        base, com.wangzan101.mika.core.capability.PromptEnv(setOf("phone_launch_app", "phone_set_alarm"), false).gate(SystemPrompt.read("groups")), SystemPrompt.read("handover"),
+        base, com.wangzan101.mika.core.capability.PromptEnv(setOf("phone_launch_app", "phone_set_alarm", "phone_system_command"), false).gate(SystemPrompt.read("groups")), SystemPrompt.read("handover"),
         SystemPrompt.read("phone").lines().filterNot { "<!-- needs: phone_open_link -->" in it || "<!-- needs: phone_find_visually -->" in it || "<!-- needs: phone_sms_login -->" in it }.joinToString("\n"),
     ).joinToString("\n\n")
 
@@ -94,6 +95,17 @@ class AgentLoopTest {
         model: ChatModel, screen: FakeScreen = FakeScreen(), maxSteps: Int = 60, vision: Boolean = false, sink: RunSink = RunSink.NONE,
         gate: suspend (setWaiting: (TaskState?) -> Unit) -> Unit = {},
     ) = AgentLoop(model, toolDispatcher(screen, vision), "BASE", maxSteps, gate, sink = sink, retry = FIXED_RETRY)
+
+    /** 第一次问模型前记一次开局各段耗时,段名齐全、只记一次。 */
+    @Test fun openingTimingRecordedOnceBeforeFirstCall() = runTest {
+        val events = mutableListOf<RunEvent>()
+        AgentLoop(FakeModel(tools(call("phone_list_apps")), finish("好了")), toolDispatcher(FakeScreen()), "BASE",
+            sink = object : RunSink { override fun event(e: RunEvent) { events += e } }).run("看看装了什么")
+        val opening = events.filterIsInstance<RunEvent.State>().filter { it.name == AgentLoop.OPENING_STATE }
+        assertEquals(1, opening.size)
+        assertEquals(listOf("opening", "tools", "apps", "knowledge", "stages", "candidates", "context", "replay", "ask"),
+            opening.single().detail.split(",").map { it.substringBefore("=") })
+    }
 
     @Test fun discussionToolProposalIsReplacedByDirectAnswer() = runTest {
         val main = FakeModel(tools(call("phone_list_apps")), finish("可以，先讨论具体流程。"))
@@ -108,6 +120,41 @@ class AgentLoopTest {
         assertTrue(main.offeredTools.last().isEmpty())
         assertTrue(events.none { it is RunEvent.ToolResult })
         assertTrue(events.filterIsInstance<RunEvent.State>().any { it.name == "intent_gate" && it.detail == "Discuss" })
+    }
+
+    // 判成讨论、第一次回复里已有话:去掉调用直接用这段话回答,不再问一次主模型
+    @Test fun discussionReusesTextOfTheFirstReply() = runTest {
+        val first = ModelReply(listOf(Part.Text("可以，流程是先导出再发布。"), Part.ToolCall("c1", "phone_list_apps", "{}")), StopReason.ToolUse, null)
+        val main = FakeModel(first, finish("不该被问到"))
+        val judge = FakeModel(finish("DISCUSS"))
+        val events = mutableListOf<RunEvent>()
+        val agent = AgentLoop(main, toolDispatcher(FakeScreen()), "BASE", intentJudge = judge,
+            sink = object : RunSink { override fun event(e: RunEvent) { events += e } })
+        val end = agent.run("以后可以帮我把内容同步到公众号并发送，对吧？")
+        assertEquals("可以，流程是先导出再发布。", (end as TaskState.Succeeded).answer)
+        assertEquals(1, main.requests.size)
+        assertTrue(events.none { it is RunEvent.ToolResult })
+        assertFalse(agent.handsOn)
+    }
+
+    // 动过手才算 handsOn:只查记忆不算,调了手机工具算
+    @Test fun handsOnOnlyAfterANonLookupTool() = runTest {
+        val looked = AgentLoop(FakeModel(tools(call("memory_search", """{"query":"外卖"}""")), finish("没记过")), toolDispatcher(FakeScreen()), "BASE")
+        looked.run("我记过外卖偏好吗")
+        assertFalse(looked.handsOn)
+        val acted = AgentLoop(FakeModel(tools(call("phone_list_apps")), finish("好了")), toolDispatcher(FakeScreen()), "BASE")
+        acted.run("看看装了什么")
+        assertTrue(acted.handsOn)
+    }
+
+    // 判成讨论时提议的调用没有执行:重问时说清这一点,回答里不能说「我来记」「已经发了」这种没发生的事(真机上「午饭花了 32 块」只回了「我来把这笔记到…」)
+    @Test fun discussionReAskSaysTheProposedActionWasNotCarriedOut() = runTest {
+        val main = FakeModel(tools(call("phone_list_apps")), finish("要我记下来吗？"))
+        val judge = FakeModel(finish("DISCUSS"))
+        AgentLoop(main, toolDispatcher(FakeScreen()), "BASE", intentJudge = judge).run("午饭花了 32 块")
+        val notice = com.wangzan101.mika.core.prompt.Feedback["conversation_intent"]
+        assertTrue("not carried out" in notice)
+        assertTrue(main.requests.last().flatMap { it.parts }.filterIsInstance<Part.Text>().any { notice in it.text })
     }
 
     @Test fun typedIntentDecisionUsesExistingDiscussionGateAndIsRecorded() = runTest {
@@ -245,7 +292,7 @@ class AgentLoopTest {
             Part.ToolResult("c", """{"ok":true,"screen":"${HistoryPruner.OMITTED}"}""", false),
             Part.ToolResult("d", """{"ok":true,"snapshotId":"s4","elements":[]}""", false),
         )
-        val h = calls.zip(results).flatMap { (c, r) -> listOf(Message(Role.Assistant, listOf(c), Author.Mika), Message(Role.Tool, listOf(r), Author.Mika)) }
+        val h = calls.zip(results).flatMap { (c, r) -> listOf(Message(Role.Assistant, listOf(c), Author.UNI), Message(Role.Tool, listOf(r), Author.UNI)) }
         assertEquals(setOf("s2", "s4"), visibleReads(h))
     }
 
@@ -484,8 +531,8 @@ class AgentLoopTest {
 
     @Test fun unexpectedModelExceptionFails() = runTest {
         val l = loop(FakeModel(IllegalStateException("boom")))
-        assertEquals(TaskState.Failed("模型调用异常:boom", FailKind.Model), l.run("t"))
-        assertEquals(TaskState.Failed("模型调用异常:boom", FailKind.Model), l.state.value)
+        assertEquals(TaskState.Failed("模型调用异常:boom", FailKind.Model, FailureCode.ModelException("boom")), l.run("t"))
+        assertEquals(TaskState.Failed("模型调用异常:boom", FailKind.Model, FailureCode.ModelException("boom")), l.state.value)
     }
 
     @Test fun rateLimitWaitIsCapped() = runTest {

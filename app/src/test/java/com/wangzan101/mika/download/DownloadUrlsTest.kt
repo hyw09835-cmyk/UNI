@@ -28,14 +28,14 @@ class DownloadUrlsTest {
         )) rejects { DownloadUrls.requireTrusted(url, official, allowed, ".apk") }
         for (url in listOf(
             "http://github.com/wangzan101/Mika/releases/download/v0.2.0/Mika.apk",
-            "https://github.com.evil.test/wangzan101/Mika/releases/download/v0.2.0/Mika.apk",
-            "https://github.com/other/Mika/releases/download/v0.2.0/Mika.apk",
+            "https://github.com.evil.test/wangzan101/UNI/releases/download/v0.2.0/UNI.apk",
+            "https://github.com/other/UNI/releases/download/v0.2.0/UNI.apk",
             "https://github.com/wangzan101/Mika/releases/download/%2e%2e/%2E%2e/%2e%2e/%2e%2e/other/x.apk",
             "https://github.com/wangzan101/Mika/releases/download/v0.2.0/Mika.zip",
             "https://user:pass@github.com/wangzan101/Mika/releases/download/v0.2.0/Mika.apk",
-            "https://github.com:8443/wangzan101/Mika/releases/download/v0.2.0/Mika.apk",
+            "https://github.com:8443/wangzan101/UNI/releases/download/v0.2.0/UNI.apk",
             // 语音包的上游主机不能拿来当更新包的官方地址。
-            "https://huggingface.co/x/y/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc/Mika.apk",
+            "https://huggingface.co/x/y/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc/UNI.apk",
         )) rejects { DownloadUrls.requireTrusted(url, url, mirrors, ".apk") }
     }
 
@@ -67,7 +67,7 @@ class DownloadUrlsTest {
             "https://huggingface.co.evil.test/csukuangfj/sherpa-onnx-whisper-base/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc/base-tokens.txt",
             // 上游只认固定提交,不认会变的分支。
             "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-tokens.txt",
-            "https://github.com/other/Mika/releases/download/voice-models-v1/x",
+            "https://github.com/other/UNI/releases/download/voice-models-v1/x",
             "https://raw.githubusercontent.com/openai/whisper/main/LICENSE",
         )) rejects { DownloadUrls.requireTrusted(url, url, mirrors, null) }
         for ((url, official, allowed) in listOf(

@@ -11,7 +11,7 @@ class AttachedPageTest {
         val text = AttachedPage.compose(AttachedPage.Page("https://shop.example.com/s?k=耳机", "耳机 - 搜索", "B2 Pro\n¥649"), "  这页里挑一个  ")
         assertEquals(
             """
-            [Web page I'm viewing in Mika's browser. It is attached to this task as your current web tab.]
+            [Web page I'm viewing in UNI's browser. It is attached to this task as your current web tab.]
             Title: 耳机 - 搜索
             URL: https://shop.example.com/s?k=耳机
             Selected text:
@@ -36,7 +36,7 @@ class AttachedPageTest {
 
     @Test fun noTitleNoSelectionNoWords() {
         val text = AttachedPage.compose(AttachedPage.Page("https://a.example/", "  "), "")
-        assertEquals("[Web page I'm viewing in Mika's browser. It is attached to this task as your current web tab.]\nURL: https://a.example/\n[End of page]", text)
+        assertEquals("[Web page I'm viewing in UNI's browser. It is attached to this task as your current web tab.]\nURL: https://a.example/\n[End of page]", text)
         val p = AttachedPage.parse(text)
         assertEquals(AttachedPage.Page("https://a.example/", "", null), p.page)
         assertEquals("", p.words)
@@ -61,5 +61,19 @@ class AttachedPageTest {
         assertEquals("q", p.words)
         assertEquals("x\n[End]\ny", p.page?.selection)
         assertNull(AttachedPage.clip("   \n "))
+    }
+
+    /** 选中的字按单元截到 MAX_SELECTION:切点落在 emoji 中间时退一格,不以半个代理结尾。 */
+    @Test fun aSelectionIsNotCutInsideAnEmoji() {
+        assertEquals("字".repeat(AttachedPage.MAX_SELECTION - 1) + "…", AttachedPage.clip("字".repeat(AttachedPage.MAX_SELECTION - 1) + "🎉还有")!!)
+    }
+
+    /** 页面标题(MAX_TITLE 个单元)、网址(MAX_URL 个单元)按单元截短:切点落在 emoji 中间时退一格。 */
+    @Test fun aPageTitleIsNotCutInsideAnEmoji() {
+        val title = "字".repeat(AttachedPage.MAX_TITLE - 1) + "🎉标题"
+        val url = "https://a.example/" + "p".repeat(AttachedPage.MAX_URL - 19) + "🎉/x"
+        val lines = AttachedPage.compose(AttachedPage.Page(url, title), "问一下").lines()
+        assertEquals("Title: " + "字".repeat(AttachedPage.MAX_TITLE - 1), lines[1])
+        assertEquals("URL: https://a.example/" + "p".repeat(AttachedPage.MAX_URL - 19), lines[2])
     }
 }

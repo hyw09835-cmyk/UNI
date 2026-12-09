@@ -42,7 +42,7 @@ import com.wangzan101.mika.ui.components.TileTone
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.MikaType
-import com.wangzan101.mika.wechat.WechatConnectionState
+import com.wangzan101.mika.channel.ChannelConnectionState
 import com.wangzan101.mika.wechat.WechatRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,13 +54,13 @@ import com.wangzan101.mika.ui.encodeQr
 
 /** 设置首页的状态胶囊；未绑定不影响页面的「一切就绪」检查。 */
 @Composable
-internal fun WechatEntryStatus(state: WechatConnectionState, bound: Boolean) {
+internal fun WechatEntryStatus(state: ChannelConnectionState, bound: Boolean) {
     val (text, tone) = when (state) {
-        WechatConnectionState.Connected -> R.string.wechat_status_connected to PillTone.Ok
-        WechatConnectionState.Connecting -> R.string.wechat_status_connecting to PillTone.Accent
-        WechatConnectionState.Off -> R.string.wechat_status_paused to PillTone.Neutral
-        is WechatConnectionState.Failed -> R.string.wechat_status_failed to PillTone.Warn
-        WechatConnectionState.NeedsBinding -> if (bound) {
+        ChannelConnectionState.Connected -> R.string.wechat_status_connected to PillTone.Ok
+        ChannelConnectionState.Connecting -> R.string.wechat_status_connecting to PillTone.Accent
+        ChannelConnectionState.Off -> R.string.wechat_status_paused to PillTone.Neutral
+        is ChannelConnectionState.Failed -> R.string.wechat_status_failed to PillTone.Warn
+        ChannelConnectionState.NeedsBinding -> if (bound) {
             R.string.wechat_status_rebind to PillTone.Warn
         } else R.string.wechat_status_disconnected to PillTone.Neutral
     }
@@ -208,8 +208,13 @@ fun WechatSettingsScreen(runtime: WechatRuntime, onBack: () -> Unit) {
 
         if (bound && loginContent == null) {
             GroupLabel(stringResource(R.string.wechat_connection))
-            GroupCard {
-                val receiving = state !is WechatConnectionState.Off && state !is WechatConnectionState.NeedsBinding
+            GroupCard(note = stringResource(
+                R.string.wechat_allow_unlock_foot,
+                stringResource(R.string.mcp_title),
+                stringResource(R.string.mcp_advanced),
+                stringResource(R.string.device_access_title),
+            )) {
+                val receiving = state !is ChannelConnectionState.Off && state !is ChannelConnectionState.NeedsBinding
                 ListRow(
                     MikaIcons.Message, stringResource(R.string.wechat_receive), first = true,
                     onClick = if (actionBusy) null else ({
@@ -247,12 +252,6 @@ fun WechatSettingsScreen(runtime: WechatRuntime, onBack: () -> Unit) {
                     RowValue(stringResource(R.string.wechat_owner_private))
                 }
             }
-            FooterNote(stringResource(
-                R.string.wechat_allow_unlock_foot,
-                stringResource(R.string.mcp_title),
-                stringResource(R.string.mcp_advanced),
-                stringResource(R.string.device_access_title),
-            ))
             MikaButton(
                 stringResource(R.string.wechat_rebind), ::startLogin, Modifier.fillMaxWidth(),
                 kind = ButtonKind.Secondary, enabled = !loginBusy && !actionBusy,
@@ -264,7 +263,7 @@ fun WechatSettingsScreen(runtime: WechatRuntime, onBack: () -> Unit) {
         actionError?.let { FooterNote(it, color = MikaTheme.colors.bad) }
 
         GroupLabel(stringResource(R.string.wechat_capabilities))
-        GroupCard {
+        GroupCard(note = stringResource(R.string.wechat_footer)) {
             ListRow(null, stringResource(R.string.wechat_capability_text), first = true) {
                 CapabilityTag(stringResource(R.string.wechat_supported))
             }
@@ -278,7 +277,6 @@ fun WechatSettingsScreen(runtime: WechatRuntime, onBack: () -> Unit) {
                 CapabilityTag(stringResource(R.string.wechat_later))
             }
         }
-        FooterNote(stringResource(R.string.wechat_footer))
     }
 
     if (confirmUnbind) {
@@ -311,16 +309,16 @@ fun WechatSettingsScreen(runtime: WechatRuntime, onBack: () -> Unit) {
 }
 
 @Composable
-private fun wechatStateCopy(state: WechatConnectionState, bound: Boolean): Triple<String, String, TileTone> = when (state) {
-    WechatConnectionState.Connected -> Triple(
+private fun wechatStateCopy(state: ChannelConnectionState, bound: Boolean): Triple<String, String, TileTone> = when (state) {
+    ChannelConnectionState.Connected -> Triple(
         stringResource(R.string.wechat_status_connected), stringResource(R.string.wechat_state_connected_detail), TileTone.Ok)
-    WechatConnectionState.Connecting -> Triple(
+    ChannelConnectionState.Connecting -> Triple(
         stringResource(R.string.wechat_status_connecting), stringResource(R.string.wechat_state_connecting_detail), TileTone.Accent)
-    WechatConnectionState.Off -> Triple(
+    ChannelConnectionState.Off -> Triple(
         stringResource(R.string.wechat_status_paused), stringResource(R.string.wechat_state_paused_detail), TileTone.Neutral)
-    is WechatConnectionState.Failed -> Triple(
+    is ChannelConnectionState.Failed -> Triple(
         stringResource(R.string.wechat_status_failed), stringResource(R.string.wechat_state_failed_detail), TileTone.Bad)
-    WechatConnectionState.NeedsBinding -> if (bound) Triple(
+    ChannelConnectionState.NeedsBinding -> if (bound) Triple(
         stringResource(R.string.wechat_status_rebind), stringResource(R.string.wechat_state_rebind_detail), TileTone.Warn)
     else Triple(
         stringResource(R.string.wechat_status_disconnected), stringResource(R.string.wechat_state_disconnected_detail), TileTone.Neutral)

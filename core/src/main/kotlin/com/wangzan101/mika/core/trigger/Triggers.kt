@@ -48,9 +48,20 @@ data class TriggerDefinition(
     val calendarTimes: List<String> = emptyList(),
     /** 计划是谁建的:用户手动 / 模型 / 外部脚本,只影响展示与追溯。 */
     val source: TriggerSource = TriggerSource.Model,
+    /**
+     * 用户在计划编辑里预先同意这件计划拨打的唯一号码(规范写法,见 [normalizedCallNumber]);这件计划跑起来时拨它不再逐次确认,
+     * 拨别的号码照常要确认。只有用户在编辑界面能设;模型改了计划的目标或条件就清掉(见 ScheduleTask)。
+     */
+    val preauthorizedCallNumber: String? = null,
     /** 模型任务允许执行的当地窗口；空表示随时执行。固定提醒和手动立即执行不受此限制。 */
     val executionWindowZone: String? = null,
     val executionWindows: List<ExecutionWindow> = emptyList(),
+    /** 小应用数据来源排上的计划(设计稿 §9.1):所属小应用的 id;普通计划为 null。 */
+    val miniappId: String? = null,
+    /** 同上:那条数据来源的 id。 */
+    val miniappFeed: String? = null,
+    /** 在消息渠道里建的计划:建它的渠道和主人;每次到点的结果、提醒发回这里。手机上建的为 null。 */
+    val channelPeer: com.wangzan101.mika.core.run.ChannelPeer? = null,
 ) {
     init {
         require(id.isNotBlank() && threadId.isNotBlank() && goal.isNotBlank())
@@ -261,13 +272,24 @@ fun normalizedCalendarTimes(times: List<String>): List<String> {
     }.distinct().sorted()
 }
 
-/** 修改下次时间时,日历计划也改用新钟点重复;保存与预览必须共用这份转换。 */
+/**
+ * 修改下次时间时,日历计划把被挪的那个钟点(当前下次时间对应的钟点)换成新钟点,其他钟点保留;
+ * 对不上任何钟点时,只有一个钟点就换掉它,有多个就都保留、加上新钟点。保存与预览必须共用这份转换。
+ */
 fun TriggerDefinition.rescheduledTo(nextAtMs: Long): TriggerDefinition {
     val local = calendarZone?.let { zone ->
         CALENDAR_CLOCK.format(Instant.ofEpochMilli(nextAtMs).atZone(ZoneId.of(zone)))
     }
+    val clocks = calendarClocks()
+    // 按下次时间那天的当地日期比瞬间,夏令时跳时被顺延的钟点也认得出;钟点只到分钟,下次时间先截到分钟再比
+    val minute = this.nextAtMs - Math.floorMod(this.nextAtMs, 60_000L)
+    val moved = calendarZone?.let { zone ->
+        val zoneId = ZoneId.of(zone)
+        val day = Instant.ofEpochMilli(minute).atZone(zoneId).toLocalDate()
+        clocks.firstOrNull { day.atTime(LocalTime.parse(it)).atZone(zoneId).toInstant().toEpochMilli() == minute }
+    } ?: clocks.singleOrNull()
     val times = if (calendarTime == null) emptyList()
-        else normalizedCalendarTimes(listOfNotNull(local) + calendarTimes.drop(1))
+        else normalizedCalendarTimes(listOfNotNull(local) + (clocks - setOfNotNull(moved)))
     return copy(nextAtMs = nextAtMs, enabled = true, calendarTime = times.firstOrNull(), calendarTimes = times)
 }
 
@@ -307,7 +329,7 @@ fun upcoming(def: TriggerDefinition, afterMs: Long, count: Int): List<Long> {
 /** 排期由宿主实现；核心负责先记账再派发，异常重启时不会重复执行已认领的时段。 */
 class TriggerEngine(private val store: TriggerStore, private val scheduleAlarm: (Long?) -> Unit,
     private val isIdle: () -> Boolean = { true }, private val idleRetryMs: Long = 60_000L,
-    /** 用户暂停了 Mika:到点的时段照样认领、记成「因暂停跳过」,不派发;恢复后不补跑。 */
+    /** 用户暂停了 UNI:到点的时段照样认领、记成「因暂停跳过」,不派发;恢复后不补跑。 */
     private val paused: PauseFlag = PauseFlag.Never,
     private val dispatch: (TriggerDefinition, TriggerWindow) -> Unit) {
     fun rearm(nowMs: Long) {
@@ -335,6 +357,12 @@ class TriggerEngine(private val store: TriggerStore, private val scheduleAlarm: 
     fun setEnabled(id: String, enabled: Boolean, nowMs: Long): Boolean {
         val trigger = store.get(id) ?: return false
         if (enabled && trigger.slotTaken(store.windows())) return false
+        // 暂停条件计划时,还在检查或等结果的那一次不再派发动作(和编辑一样);已经在跑的动作照常收尾
+        if (!enabled && trigger.conditionGoal != null) {
+            store.windows().filter { it.triggerId == id &&
+                (it.state == TriggerWindowState.Claimed || it.state == TriggerWindowState.Dispatched) }
+                .forEach { store.mark(it.key, TriggerWindowState.Skipped, CONDITION_PLAN_DISABLED) }
+        }
         store.upsert(trigger.copy(enabled = enabled))
         rearm(nowMs)
         return true

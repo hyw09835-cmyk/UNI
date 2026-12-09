@@ -5,6 +5,7 @@ import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import com.wangzan101.mika.cap.phone.a11y.ScreenAccessibility
+import com.wangzan101.mika.cap.phone.a11y.breadthFirst
 import com.wangzan101.mika.cap.phone.a11y.SystemPickers
 import com.wangzan101.mika.core.device.shell.BuiltinShellControl
 import com.wangzan101.mika.core.device.shell.PairingDiscovery
@@ -16,11 +17,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 
 /**
- * 配对时借 Mika 的无障碍服务读出系统配对窗口上的配对码,读到就直接配对,用户不用去通知里填。
+ * 配对时借 UNI 的无障碍服务读出系统配对窗口上的配对码,读到就直接配对,用户不用去通知里填。
  * 只在 [PairingCoordinator] 开着的这段时间里跑,只看系统设置的窗口;读到的码不写日志。
  * 无障碍没开就什么也不做,配对照样走通知。
  */
@@ -43,9 +46,11 @@ internal object PairingCodeReader {
                 return@collectLatest
             }
             Log.i(TAG, "reading the pairing window of $settings")
-            service.eventsFor(Display.DEFAULT_DISPLAY)
-                .filter { it.packageName?.toString() == settings }
-                .map { }
+            merge(
+                service.eventsFor(Display.DEFAULT_DISPLAY).filter { it.packageName?.toString() == settings }.map { },
+                // 没在窗口上读到端口时,端口找到后再读一次,不用等新的无障碍事件。
+                control.pairingDiscovery.filterIsInstance<PairingDiscovery.Found>().map { },
+            )
                 .onStart { emit(Unit) }
                 .conflate()
                 .collect {
@@ -78,15 +83,6 @@ internal object PairingCodeReader {
             PairingScreen.read(texts(root))
         }
 
-    private fun texts(root: AccessibilityNodeInfo): List<String> {
-        val out = mutableListOf<String>()
-        val queue = ArrayDeque(listOf(root))
-        var seen = 0
-        while (queue.isNotEmpty() && seen++ < MAX_NODES) {
-            val n = queue.removeFirst()
-            n.text?.toString()?.takeIf { it.isNotBlank() }?.let(out::add)
-            for (i in 0 until n.childCount) n.getChild(i)?.let(queue::add)
-        }
-        return out
-    }
+    private fun texts(root: AccessibilityNodeInfo): List<String> =
+        root.breadthFirst(MAX_NODES).mapNotNull { n -> n.text?.toString()?.takeIf { it.isNotBlank() } }.toList()
 }

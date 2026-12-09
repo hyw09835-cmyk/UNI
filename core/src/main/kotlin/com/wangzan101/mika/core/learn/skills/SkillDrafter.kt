@@ -1,5 +1,6 @@
 package com.wangzan101.mika.core.learn.skills
 
+import com.wangzan101.mika.core.net.jsonObjectOrNull
 import com.wangzan101.mika.core.model.Author
 import com.wangzan101.mika.core.learn.knowledge.FrontMatter
 import com.wangzan101.mika.core.learn.knowledge.PERSONAL_KIND
@@ -25,7 +26,7 @@ import com.wangzan101.mika.core.tool.Verb
 import com.wangzan101.mika.core.net.UrlHost
 
 /**
- * 起草技能的全部输入:[events] 是这次运行的事件,[toolNames] 是 Mika 当前的工具名,
+ * 起草技能的全部输入:[events] 是这次运行的事件,[toolNames] 是 UNI 当前的工具名,
  * [tools] 按名字查工具做的动作。
  */
 /** [answer] 是交给用户的最终回答,[sources] 是代码找到的回答来源(见 [AnswerSource])。 */
@@ -48,7 +49,7 @@ object Eligibility {
         return when {
             ended?.outcome != "succeeded" -> "not_succeeded"
             !done -> "not_done"
-            // 这次用户已经让 Mika 照他的意思写下了技能,不再另起一份草稿
+            // 这次用户已经让 UNI 照他的意思写下了技能,不再另起一份草稿
             events.any { it is RunEvent.ToolResult && tools.verb(it.tool) == Verb.SkillSave && it.resultJson.contains("\"ok\":true") } -> "skill_saved"
             // 出错的动作不算步数(结果可能被截短,按原文判)
             events.count { it is RunEvent.ToolResult && tools.verb(it.tool) in ACTION_VERBS && !it.resultJson.contains("\"ok\":false") } < MIN_ACTIONS -> "too_few_actions"
@@ -56,10 +57,10 @@ object Eligibility {
         }
     }
 
-    /** 这次的经过有一段不是 Mika 自己走的(跳过了接管、用户自己办完、不同意确认),从它学不到东西:返回原因,否则 null。 */
+    /** 这次的经过有一段不是 UNI 自己走的(跳过了接管、用户自己办完、不同意确认),从它学不到东西:返回原因,否则 null。 */
     fun interrupted(events: List<RunEvent>): String? = when {
         events.any { it is RunEvent.Takeover && it.outcome == "skipped" } -> "takeover_skipped"
-        // 用户自己办完的:那段路线 Mika 没走过
+        // 用户自己办完的:那段路线 UNI 没走过
         events.any { it is RunEvent.Takeover && it.outcome == "user_finished" } -> "takeover_user_finished"
         events.any { it is RunEvent.Confirmation && it.decision in DECLINED } -> "confirmation_declined"
         else -> null
@@ -192,7 +193,7 @@ class SkillDrafter(private val model: ChatModel) {
         // 已有技能的名字照原样给(换了数字就对不上了);它们是用户自己的技能,不是这一次的值
         val request = SkillRedactor.scrubNumbers(SkillRedactor.redact(request(input), literals), keepDigits) + "\n" + existingSkills(existing)
         val reply = try {
-            model.complete(PROMPT, listOf(Message(Role.User, listOf(Part.Text(request)), Author.Mika)), emptyList())
+            model.complete(PROMPT, listOf(Message(Role.User, listOf(Part.Text(request)), Author.UNI)), emptyList())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -212,7 +213,8 @@ class SkillDrafter(private val model: ChatModel) {
         // 模型指的是一份待确认的草稿:换掉那份(它若是某份已有技能的更新,新草稿接着更新那份);
         // 指的是已收下的(在用、试用或停用的):作为它的更新。名字对不上的(没有这份、是内置技能)不算,当作新的一份
         val pending = updates?.let { u -> existing.drafts().entries.firstOrNull { it.value.name == u } }
-        val updateOf = if (pending != null) pending.value.replacesDraftOf else updates?.takeIf { existing.get(it) != null }
+        // 导入的别家技能原样保存,不起它的更新草稿(学到的另起一份)
+        val updateOf = if (pending != null) pending.value.replacesDraftOf else updates?.takeIf { existing.get(it)?.let { s -> !s.standardImport } == true }
         // 新起草的不能顶掉内置技能、已有个人技能或草稿;更新草稿一律用被更新那份的名字(收下时覆盖它,头部名字要对得上)
         if (pending == null && updateOf == null &&
             (existing.get(name) != null || existing.pending().any { it.name == name } || catalog.items.any { it.name == name }))
@@ -243,7 +245,7 @@ class SkillDrafter(private val model: ChatModel) {
     private fun typedTexts(events: List<RunEvent>, tools: ToolIndex): List<String> = events.filterIsInstance<RunEvent.ModelReply>()
         .filter { tools.verb(it.tool) == Verb.TypeText }
         .mapNotNull { e ->
-            val o = try { Json.parseToJsonElement(e.argsJson ?: return@mapNotNull null) as? JsonObject } catch (x: Exception) { null }
+            val o = Json.jsonObjectOrNull(e.argsJson ?: return@mapNotNull null)
             (o?.get("text") as? JsonPrimitive)?.contentOrNull?.takeIf { it != "***" }
         }
 

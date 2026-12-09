@@ -27,7 +27,7 @@ class GeminiModelTest {
         server.url("/").toString().trimEnd('/'), "gk", "gemini-x",
         Capabilities(true, vision, 1000000, false), OkHttpClient(), reasoningEffort = reasoningEffort,
     )
-    private val user = listOf(Message(Role.User, listOf(Part.Text("hi")), Author.Mika))
+    private val user = listOf(Message(Role.User, listOf(Part.Text("hi")), Author.UNI))
     private fun ok(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
     private fun JsonObject.arr(k: String) = this[k]!!.jsonArray
     private fun JsonObject.obj(k: String) = this[k]!!.jsonObject
@@ -47,6 +47,20 @@ class GeminiModelTest {
         val req = server.takeRequest()
         assertEquals("/v1beta/models/gemini-x:generateContent", req.path)
         assertEquals("gk", req.getHeader("x-goog-api-key"))
+    }
+
+    @Test fun baseUrlEndingInV1betaIsNotDoubled() = runTest {
+        server.enqueue(ok(cand("""[{"text":"ok"}]""")))
+        GeminiModel(server.url("/google/v1beta/").toString(), "gk", "gemini-x", Capabilities(true, false, 1000000, false), OkHttpClient())
+            .complete("s", user, emptyList())
+        assertEquals("/google/v1beta/models/gemini-x:generateContent", server.takeRequest().path)
+    }
+
+    @Test fun streamingBaseUrlEndingInV1betaIsNotDoubled() = runTest {
+        server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: " + cand("""[{"text":"ok"}]""") + "\n\n"))
+        GeminiModel(server.url("/google/v1beta/").toString(), "gk", "gemini-x", Capabilities(true, false, 1000000, false), OkHttpClient())
+            .completeStreaming("s", user, emptyList()) {}
+        assertEquals("/google/v1beta/models/gemini-x:streamGenerateContent?alt=sse", server.takeRequest().path)
     }
 
     /** 密钥被拒的回调要带上 HTTP 状态码(接线处据此区分 429 冷却与 401/403 耗尽),并就地换下一把 key 重试。 */
@@ -119,10 +133,10 @@ class GeminiModelTest {
     @Test fun toolResultAsFunctionResponse() = runTest {
         server.enqueue(ok(cand("""[]""")))
         val history = listOf(
-            Message(Role.User, listOf(Part.Text("go")), Author.Mika),
-            Message(Role.Assistant, listOf(Part.Thinking("t"), Part.Text("a"), Part.ToolCall("gemini-0-phone_tap", "phone_tap", """{"ref":"x"}""")), Author.Mika),
-            Message(Role.Tool, listOf(Part.ToolResult("gemini-0-phone_tap", "done", false)), Author.Mika),
-            Message(Role.User, listOf(Part.Text("next")), Author.Mika),
+            Message(Role.User, listOf(Part.Text("go")), Author.UNI),
+            Message(Role.Assistant, listOf(Part.Thinking("t"), Part.Text("a"), Part.ToolCall("gemini-0-phone_tap", "phone_tap", """{"ref":"x"}""")), Author.UNI),
+            Message(Role.Tool, listOf(Part.ToolResult("gemini-0-phone_tap", "done", false)), Author.UNI),
+            Message(Role.User, listOf(Part.Text("next")), Author.UNI),
         )
         model().complete("s", history, emptyList())
         val c = sentBody().arr("contents")
@@ -142,8 +156,8 @@ class GeminiModelTest {
     @Test fun errorToolResultFlagged() = runTest {
         server.enqueue(ok(cand("""[]""")))
         val history = listOf(
-            Message(Role.Assistant, listOf(Part.ToolCall("c", "phone_tap", "{}")), Author.Mika),
-            Message(Role.Tool, listOf(Part.ToolResult("c", "boom", true)), Author.Mika),
+            Message(Role.Assistant, listOf(Part.ToolCall("c", "phone_tap", "{}")), Author.UNI),
+            Message(Role.Tool, listOf(Part.ToolResult("c", "boom", true)), Author.UNI),
         )
         model().complete("s", history, emptyList())
         val fr = sentBody().arr("contents")[1].jsonObject.arr("parts")[0].jsonObject.obj("functionResponse")
@@ -151,7 +165,7 @@ class GeminiModelTest {
     }
 
     @Test fun imagesOnlyWhenVision() = runTest {
-        val msgs = listOf(Message(Role.User, listOf(Part.Image("B64")), Author.Mika))
+        val msgs = listOf(Message(Role.User, listOf(Part.Image("B64")), Author.UNI))
         server.enqueue(ok(cand("""[]""")))
         model(vision = true).complete("s", msgs, emptyList())
         val inline = sentBody().arr("contents")[0].jsonObject.arr("parts")[0].jsonObject.obj("inlineData")
@@ -163,7 +177,7 @@ class GeminiModelTest {
     }
 
     @Test fun sendsJpegMime() = runTest {
-        val msgs = listOf(Message(Role.User, listOf(Part.Image("B64", mime = "image/jpeg")), Author.Mika))
+        val msgs = listOf(Message(Role.User, listOf(Part.Image("B64", mime = "image/jpeg")), Author.UNI))
         server.enqueue(ok(cand("""[]""")))
         model(vision = true).complete("s", msgs, emptyList())
         val inline = sentBody().arr("contents")[0].jsonObject.arr("parts")[0].jsonObject.obj("inlineData")
@@ -195,7 +209,20 @@ class GeminiModelTest {
         assertTrue(errorOf(404, err(404, "NOT_FOUND", "Gemini x is no longer available.")) is ModelError.ModelNotAvailable)
         assertEquals("models/x not found", (errorOf(404, err(404, "NOT_FOUND", "models/x not found")) as ModelError.ModelNotFound).detail)
         assertTrue(errorOf(403, err(403, "PERMISSION_DENIED", "Your project does not have access to model x")) is ModelError.ModelNotAvailable)
+        // 失效的 Key:400 + API_KEY_INVALID,按鉴权失败处理(坏 Key 才会被耗尽)
+        assertTrue(errorOf(400, err(400, "INVALID_ARGUMENT", "API key not valid. Please pass a valid API key.")) is ModelError.Auth)
         assertEquals(503, (errorOf(503, err(503, "UNAVAILABLE", "busy")) as ModelError.Server).status)
+    }
+
+    @Test fun onlyGeminiInvalidKeyBodiesCountAsInvalidKeys() {
+        val keyed = """{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID"}]}}"""
+        assertTrue(ModelHttp.isGeminiInvalidKey(400, keyed))
+        assertTrue(ModelHttp.isGeminiInvalidKey(400, """{"error":{"message":"API key not valid."}}"""))
+        // 别的 400、别的状态码都不算
+        assertFalse(ModelHttp.isGeminiInvalidKey(400, """{"error":{"code":400,"message":"Invalid value at 'contents'","status":"INVALID_ARGUMENT"}}"""))
+        assertFalse(ModelHttp.isGeminiInvalidKey(400, "Bad Request"))
+        assertFalse(ModelHttp.isGeminiInvalidKey(401, keyed))
+        assertFalse(ModelHttp.isGeminiInvalidKey(403, keyed))
     }
 
     @Test fun usage() = runTest {
@@ -207,7 +234,7 @@ class GeminiModelTest {
         server.enqueue(ok(cand("""[{"text":"x"}]""", "MAX_TOKENS")))
         assertEquals(StopReason.MaxTokens, model().complete("s", user, emptyList()).stopReason)
         server.enqueue(ok(cand("""[{"text":"x"}]""", "SAFETY")))
-        assertEquals(StopReason.Other, model().complete("s", user, emptyList()).stopReason)
+        try { model().complete("s", user, emptyList()); fail() } catch (e: ModelError) { assertTrue(e is ModelError.ContentRefused) }
         server.enqueue(ok("""{"candidates":[{"finishReason":"SAFETY"}]}"""))
         try { model().complete("s", user, emptyList()); fail() } catch (e: ModelError) { assertTrue(e is ModelError.ContentRefused) }
         server.enqueue(ok("""{"promptFeedback":{"blockReason":"SAFETY"}}"""))
@@ -221,7 +248,7 @@ class GeminiModelTest {
         assertEquals("SIG==", calls[0].opaque); assertEquals(null, calls[1].opaque)
         server.takeRequest()
         server.enqueue(ok(cand("""[]""")))
-        model().complete("s", user + Message(Role.Assistant, r.parts, Author.Mika), emptyList())
+        model().complete("s", user + Message(Role.Assistant, r.parts, Author.UNI), emptyList())
         val mp = sentBody().arr("contents")[1].jsonObject.arr("parts")
         assertEquals("SIG==", mp[0].jsonObject.str("thoughtSignature"))
         assertFalse(mp[1].jsonObject.containsKey("thoughtSignature"))
@@ -230,7 +257,7 @@ class GeminiModelTest {
     // 别的模型产生的调用(没有签名):一轮里第一个调用发跳过校验的占位签名,其余照旧不带
     @Test fun foreignCallGetsSkipSignature() = runTest {
         server.enqueue(ok(cand("""[]""")))
-        val foreign = Message(Role.Assistant, listOf(Part.Text("看看"), Part.ToolCall("c1", "phone_tap", "{}"), Part.ToolCall("c2", "phone_back", "{}")), Author.Mika)
+        val foreign = Message(Role.Assistant, listOf(Part.Text("看看"), Part.ToolCall("c1", "phone_tap", "{}"), Part.ToolCall("c2", "phone_back", "{}")), Author.UNI)
         model().complete("s", user + foreign, emptyList())
         val mp = sentBody().arr("contents")[1].jsonObject.arr("parts")
         assertEquals("skip_thought_signature_validator", mp[1].jsonObject.str("thoughtSignature"))

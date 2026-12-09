@@ -6,10 +6,25 @@ import com.wangzan101.mika.core.run.RunPhase
 import com.wangzan101.mika.core.run.StoredRun
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
 
 class FileRunStateStoreTest {
+    @Test fun failedWriteLeavesMemoryAsOnDisk() {
+        val dir = Files.createTempDirectory("mika-run-store").toFile()
+        try {
+            // 账本路径被一个非空目录占着:改名落盘必然失败
+            val file = dir.resolve("runs.json").apply { mkdirs(); resolve("x").writeText("x") }
+            val store = FileRunStateStore(file)
+            val failed = runCatching { store.save(StoredRun(RunId("run-1"), "thread-1", "任务原话", RunPhase.Running)) }
+            assertTrue(failed.isFailure)
+            assertEquals(null, store.get(RunId("run-1")))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun savedReplyAndUnfinishedMarkerSurviveReopen() {
         val dir = Files.createTempDirectory("mika-run-store").toFile()
         try {
@@ -50,6 +65,53 @@ class FileRunStateStoreTest {
             assertEquals(null, store.get(RunId("run-1"))?.userText)
             store.save(store.get(RunId("run-1"))!!.copy(phase = RunPhase.Ended))
             assertFalse(file.readText().contains("\"context\""))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /** 运行创建时记下的对话代次随账本落盘,重启后还在;这一项之前写下的旧记录按 0 读。 */
+    @Test fun conversationEpochSurvivesReopenAndOldRecordsReadAsZero() {
+        val dir = Files.createTempDirectory("mika-run-store").toFile()
+        try {
+            val file = dir.resolve("runs.json")
+            FileRunStateStore(file).save(StoredRun(RunId("run-new"), "thread-1", "任务原话", RunPhase.Running, epoch = 2))
+            assertEquals(2L, FileRunStateStore(file).get(RunId("run-new"))?.epoch)
+            assertTrue(file.readText().contains("\"epoch\":2"))
+
+            file.writeText("""[{"id":"run-old","threadId":"t","goal":"g","phase":"running"}]""")
+            assertEquals(0L, FileRunStateStore(file).get(RunId("run-old"))?.epoch)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun saveKeepsLiveRunsAndOnlyMostRecentEnded() {
+        val dir = Files.createTempDirectory("mika-run-store").toFile()
+        try {
+            val file = dir.resolve("runs.json")
+            val store = FileRunStateStore(file, maxEnded = 2)
+            listOf("run-ended-1", "run-ended-2", "run-ended-3").forEach {
+                store.save(StoredRun(RunId(it), "thread-1", "任务原话", RunPhase.Ended))
+            }
+            store.save(StoredRun(RunId("run-running"), "thread-1", "任务原话", RunPhase.Running))
+            store.save(StoredRun(RunId("run-interrupted"), "thread-1", "任务原话", RunPhase.Interrupted))
+
+            // 最老的 Ended 被裁掉，未结束的运行和最近 2 条终态都还在
+            assertEquals(
+                listOf("run-ended-3", "run-running", "run-interrupted"),
+                store.all().map { it.id.value },
+            )
+            assertEquals(null, store.get(RunId("run-ended-1")))
+            assertEquals(null, store.get(RunId("run-ended-2")))
+            assertEquals(RunPhase.Running, store.get(RunId("run-running"))?.phase)
+
+            // 重开文件与内存一致，留下的记录仍能 get
+            val reopened = FileRunStateStore(file, maxEnded = 2)
+            assertEquals(store.all(), reopened.all())
+            assertEquals(RunPhase.Ended, reopened.get(RunId("run-ended-3"))?.phase)
+            assertEquals(RunPhase.Running, reopened.get(RunId("run-running"))?.phase)
+            assertEquals(RunPhase.Interrupted, reopened.get(RunId("run-interrupted"))?.phase)
         } finally {
             dir.deleteRecursively()
         }

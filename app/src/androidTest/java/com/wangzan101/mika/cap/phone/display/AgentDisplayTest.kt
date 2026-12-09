@@ -1,5 +1,6 @@
 package com.wangzan101.mika.cap.phone.display
 
+import com.wangzan101.mika.cap.phone.shell.AudioMuteLedger
 import android.hardware.display.DisplayManager
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
@@ -278,14 +279,14 @@ class AgentDisplayTest {
     @Test
     fun coldStartDoesNotKillAppWithTaskOnAnotherScreen() {
         val d = newDisplay()
-        // 用另一块虚拟屏代表「Mika 屏以外的任务」,不碰用户的主屏
+        // 用另一块虚拟屏代表「UNI 屏以外的任务」,不碰用户的主屏
         val other = AgentDisplay(shell, 720, 1600, 320, InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.hardware.display.DisplayManager::class.java))
         try {
             assertEquals(ShellService.START_OK, shell.startApp(other.displayId, SETTINGS))
             assertNotNull(pollUntil(5_000) { shell.topTaskId(other.displayId).takeIf { it != -1 } })
             val pid = pollUntil(3_000) { shellCommand("pidof $SETTINGS").trim().takeIf { it.isNotEmpty() } }
             assertNotNull(pid)
-            // 另一块屏也是 Mika 的屏(代表另一个任务):直接拒绝、不强停,返回「被别的任务占用」
+            // 另一块屏也是 UNI 的屏(代表另一个任务):直接拒绝、不强停,返回「被别的任务占用」
             assertEquals(ShellService.START_IN_USE_BY_OTHER, shell.restartApp(d.displayId, SETTINGS))
             assertEquals("settings process was killed", pid, shellCommand("pidof $SETTINGS").trim())
         } finally {
@@ -318,7 +319,7 @@ class AgentDisplayTest {
         val before = shell.getAudioMode(SETTINGS)
         assertNotNull(before)
         assertTrue(shell.setAudioMuted(SETTINGS, true))
-        assertEquals("ignore", shell.getAudioMode(SETTINGS))
+        assertEquals(AudioMuteLedger.MUTED_MODE, shell.getAudioMode(SETTINGS))
         assertTrue(shell.setAudioMuted(SETTINGS, false))
         assertEquals(normalizedAudioMode(before), normalizedAudioMode(shell.getAudioMode(SETTINGS)))
     }
@@ -343,7 +344,7 @@ class AgentDisplayTest {
                 val muter = AppMuter(audio, enabled = { true }, mutable = { true }, onMainScreen = { _, _ -> false }, failed = {})
                 muter.beforeOpen(SETTINGS, null)
                 muter.opened(SETTINGS, null)
-                assertEquals("target was not muted", "ignore", shell.getAudioMode(SETTINGS))
+                assertEquals("target was not muted", AudioMuteLedger.MUTED_MODE, shell.getAudioMode(SETTINGS))
                 assertEquals("unrelated package changed while target was muted", otherBefore, shell.getAudioMode(other))
                 assertTrue(audio.restoreAll())
                 assertEquals("target was not restored", normalizedAudioMode(targetBefore), normalizedAudioMode(shell.getAudioMode(SETTINGS)))
@@ -371,7 +372,7 @@ class AgentDisplayTest {
         assertNotNull(before)
         try {
             muter.opened(SETTINGS, null)
-            assertEquals("ignore", shell.getAudioMode(SETTINGS))
+            assertEquals(AudioMuteLedger.MUTED_MODE, shell.getAudioMode(SETTINGS))
             assertTrue(muter.unmute(SETTINGS, null))
             assertEquals(normalizedAudioMode(before), normalizedAudioMode(shell.getAudioMode(SETTINGS)))
             muter.opened(SETTINGS, null)

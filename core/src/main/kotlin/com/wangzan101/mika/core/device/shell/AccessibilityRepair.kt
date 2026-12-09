@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** App 看到的 Mika 无障碍服务:系统列表里有没有它([enabled]),服务实例是否连着([connected])。 */
+/** App 看到的 UNI 无障碍服务:系统列表里有没有它([enabled]),服务实例是否连着([connected])。 */
 data class A11yObservation(val enabled: Boolean, val connected: Boolean) {
     /**
      * 服务没在运行,就要修:不管是系统里开着却没绑定(进程被杀后系统当它崩溃了),
@@ -23,7 +23,7 @@ data class A11yObservation(val enabled: Boolean, val connected: Boolean) {
 
 /** 自动重启无障碍服务进行到哪一步:要用服务的一方据此决定多等一会儿还是马上放弃。 */
 enum class RepairPhase {
-    /** 没有要修的(服务连着、用户在 Mika 里关掉了替我打开、助手不在、试过两次放弃了)。 */
+    /** 没有要修的(服务连着、用户在 UNI 里关掉了替我打开、助手不在、试过两次放弃了)。 */
     Idle,
     /** 卡住了,先等一会儿看系统自己会不会连上。 */
     Pending,
@@ -31,16 +31,19 @@ enum class RepairPhase {
     Repairing,
 }
 
-/** 上一次自动重启无障碍服务的结果(只记在内存里,给设置页说一句)。 */
-data class RepairOutcome(val restarted: Boolean, val atMillis: Long, val attempts: Int)
+/**
+ * 上一次自动重启无障碍服务的结果(只记在内存里,给设置页、自检和诊断信息说一句)。
+ * [error] 是没成功时最后一次写系统设置失败的原因;命令都成功、只是服务没连上时为 null。
+ */
+data class RepairOutcome(val restarted: Boolean, val atMillis: Long, val attempts: Int, val error: String? = null)
 
 /**
- * Mika 的无障碍服务没在运行时自动打开:内置助手在运行时,用它把 Mika 的服务写回系统列表
+ * UNI 的无障碍服务没在运行时自动打开:内置助手在运行时,用它把 UNI 的服务写回系统列表
  * ([RecoveryPermissions.restartAccessibility]:列表里有就去掉再加回让系统重新绑定,没有就直接加上)。
  * App 自己有修改系统设置的授权时([direct])直接写,不用等助手(无线调试关着也能修)。
  * 只看三路状态:服务([A11yObservation])、内置助手和用户是否已解锁;任一变化都重新判断,不轮询。
  *
- * - 只要没在运行就修;只有用户在 Mika 里关掉了「替我打开无障碍」才不管。
+ * - 只要没在运行就修;只有用户在 UNI 里关掉了「替我打开无障碍」才不管。
  * - 开机后用户还没解锁过一次时(凭据加密的存储还没解开),不支持直接启动的服务本来就绑不上:这时不修,
  *   等用户解锁([watch] 的 unlocked 变为 true)后再判断一次,该修照样修。
  * - 刚卡住时先等 [GRACE_MS]:进程刚起来时系统通常马上会连上,不必动手。
@@ -55,7 +58,7 @@ class AccessibilityRepair(
     private val now: () -> Long = System::currentTimeMillis,
     /** 明确退出后为 false:不写回无障碍;下次手动打开时 [watch] 的 active 流会重新判断。 */
     private val allowed: () -> Boolean = { true },
-    /** 用户暂停了 Mika 时为 true(读持久化的暂停标记):即使助手状态还没跟上,也不自动打开无障碍。 */
+    /** 用户暂停了 UNI 时为 true(读持久化的暂停标记):即使助手状态还没跟上,也不自动打开无障碍。 */
     private val paused: () -> Boolean = { false },
 ) {
     private val _last = MutableStateFlow<RepairOutcome?>(null)
@@ -115,6 +118,7 @@ class AccessibilityRepair(
         helper: StateFlow<BuiltinShellStatus>,
         unlocked: StateFlow<Boolean>,
     ): Result {
+        var error: String? = null
         for (attempt in 1..MAX_ATTEMPTS) {
             if (attempt > 1) {
                 delay(BACKOFF_MS * (attempt - 1))
@@ -122,18 +126,20 @@ class AccessibilityRepair(
                 if (s.connected) return Result.Restored.also { record(true, attempt - 1) }
                 if (!eligible(s, helper.value, unlocked.value)) return Result.Interrupted
             }
-            if (restart(GAP_MS * attempt) == PermissionResult.Done &&
+            val result = restart(GAP_MS * attempt)
+            error = (result as? PermissionResult.Failed)?.detail
+            if (result == PermissionResult.Done &&
                 withTimeoutOrNull(CONNECT_TIMEOUT_MS) { service.first { it.connected } } != null
             ) {
                 return Result.Restored.also { record(true, attempt) }
             }
         }
-        record(false, MAX_ATTEMPTS)
+        record(false, MAX_ATTEMPTS, error)
         return Result.GaveUp
     }
 
-    private fun record(restarted: Boolean, attempts: Int) {
-        _last.value = RepairOutcome(restarted, now(), attempts)
+    private fun record(restarted: Boolean, attempts: Int, error: String? = null) {
+        _last.value = RepairOutcome(restarted, now(), attempts, error)
     }
 
     companion object {

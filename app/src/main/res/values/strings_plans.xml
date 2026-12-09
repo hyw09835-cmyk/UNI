@@ -6,7 +6,7 @@
     <string name="trigger_not_started">Scheduled task didn’t start</string>
     <string name="trigger_interrupted_body">A scheduled task was interrupted and its result can’t be confirmed. Check what actually happened first; UNI won’t repeat it automatically.</string>
     <string name="trigger_unconfirmed">Scheduled task result needs checking</string>
-    <string name="trigger_unlock_failed">The scheduled task couldn’t wake or unlock the phone. Unlock it before the next run, or check “Allow remote wake and unlock” and the saved screen-lock credential under Settings › Connect a computer.</string>
+    <string name="trigger_unlock_failed">The scheduled task couldn’t wake or unlock the phone. Unlock it before the next run, or check “Allow remote wake and unlock” and the saved screen-lock credential under Settings › Advanced › Connect a computer.</string>
     <string name="trigger_alarm_title">Scheduled tasks need the “Alarms &amp; reminders” permission</string>
     <string name="trigger_alarm_body">Without it, scheduled tasks may run late or not at all. Tap here to turn it on.</string>
     <string name="op_failed">Something went wrong</string>
@@ -21,7 +21,6 @@
     <string name="plans_run_now">Run now</string>
     <string name="plans_edit_time">Edit</string>
     <string name="plans_edit_title">Edit scheduled task</string>
-    <string name="plans_edit_label">First run: yyyy-MM-dd HH:mm</string>
     <string name="plans_preview">Next runs:</string>
     <string name="plans_need_future">Enter a valid time in the future</string>
     <string name="plans_create_title">New scheduled task</string>
@@ -33,7 +32,6 @@
     <string name="plans_repeat_interval">Interval</string>
     <string name="plans_repeat_weekly">Weekly</string>
     <string name="plans_interval_minutes">Repeat every (minutes)</string>
-    <string name="plans_clock">Local times (comma-separated)</string>
     <string name="plans_pick_time">Pick a time</string>
     <string name="plans_add_time">Add a time</string>
     <string name="plans_remove_time">Remove this time</string>
@@ -66,7 +64,6 @@
     <string name="plans_delete_title">Delete this scheduled task?</string>
     <string name="plans_done">Done</string>
     <string name="plans_checked">Checked</string>
-    <string name="plans_check_failed">Check failed</string>
     <string name="plans_result_pending">Result needs checking</string>
     <string name="plans_every_day">Every day</string>
     <plurals name="plans_every_minutes">
@@ -77,6 +74,7 @@
     <string name="plans_next">%1$s · next %2$s</string>
     <string name="plans_condition">Runs only if: %1$s · %2$s</string>
     <string name="plans_last">Last %1$s · %2$s</string>
+    <string name="plans_failed_reason">Failed: %1$s</string>
     <string name="plans_never_run">Hasn’t run yet</string>
     <string name="plans_source_user">Manual</string>
     <string name="plans_source_model">Model</string>
@@ -129,4 +127,16 @@
     <string name="plans_screen_off_fix">Fix</string>
     <string name="plans_screen_off_foot">Reminders, web and sandbox steps run with the screen off without unlocking. Pattern locks can\'t be unlocked automatically.</string>
     <string name="plans_screen_off_open_failed">Couldn\'t open that settings page. Find UNI in system Settings.</string>
+    <string name="plans_preauth_call_title">Pre-authorize AI call</string>
+    <string name="plans_preauth_call_sub">Allow this scheduled task to dial one exact number without live confirmation</string>
+    <string name="plans_preauth_call_number">Approved number</string>
+    <string name="plans_preauth_call_number_hint">e.g. +1 202 555 0123</string>
+    <string name="plans_preauth_call_foot">Only this exact number can be dialed automatically when this schedule fires. Any other number still requires live confirmation.</string>
+    <string name="plans_preauth_call_invalid">Enter a phone number: 7–15 digits, optionally starting with +</string>
+    <string name="plans_completed_n">Done %1$d</string>
+    <string name="plans_none_completed">No completed one-off tasks yet</string>
+    <string name="plans_exit_after_title">Quit UNI after scheduled tasks finish</string>
+    <string name="plans_exit_after_sub">When a scheduled task finishes and nothing else is running, UNI quits and stops its background services, including the computer connection and WeChat. The next scheduled task still runs on time; open UNI to bring everything back.</string>
+    <string name="plans_screen_off_unsupported">This phone can\'t run while locked (below Android 13). Phone steps wait until you unlock</string>
+    <string name="plans_screen_off_unsupported_value">Not supported</string>
 </resources>

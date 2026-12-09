@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (c) 2026 Mika authors
+# Copyright (c) 2026 UNI authors
 """Generate app/src/main/assets/mcp/mcp-logos.json — service brand logos (path + brand color).
 
 The catalog is secret-free connection data; logos are presentation data, kept in a separate asset.
@@ -26,6 +26,7 @@ import re
 import sys
 import tempfile
 import urllib.request
+from pathlib import Path
 
 ROOT = None  # set in main()
 ASSET = "app/src/main/assets/mcp/mcp-logos.json"
@@ -220,11 +221,18 @@ def main():
         catalog_json = f.read()
 
     if args.check:
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tmp:
-            tmp_path = tmp.name
-        generate(catalog_json, tmp_path)
-        with open(asset) as f, open(tmp_path) as g:
-            ok = f.read() == g.read()
+        # delete=False because the file is reopened by path once the handle is closed, so removing it
+        # is this script's job — on the mismatch path and on an exception from generate() alike.
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tmp:
+                temporary = Path(tmp.name)
+            generate(catalog_json, str(temporary))
+            with open(asset) as f, open(temporary) as g:
+                ok = f.read() == g.read()
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
         print("ok" if ok else "MISMATCH")
         sys.exit(0 if ok else 1)
 

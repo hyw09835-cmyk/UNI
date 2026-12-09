@@ -27,11 +27,11 @@
     <string name="browser_downloads">Tải xuống</string>
     <string name="browser_download_started">Đang tải xuống %1$s</string>
     <string name="browser_download_failed_start">Không thể tải tệp này</string>
+    <string name="browser_download_too_large">Tệp quá lớn để tải xuống</string>
     <string name="browser_download_empty">Chưa có lượt tải xuống nào</string>
     <string name="browser_download_running">Đang tải xuống…</string>
     <string name="browser_download_done">Đã tải xuống</string>
     <string name="browser_download_failed">Tải xuống thất bại</string>
-    <string name="browser_download_open">Mở</string>
     <string name="browser_download_cancel">Hủy tải xuống</string>
     <string name="browser_download_delete">Xóa</string>
     <string name="browser_download_delete_q">Xóa lượt tải xuống này?</string>
@@ -43,7 +43,6 @@
     <string name="browser_permission_location">Vị trí</string>
     <string name="browser_permission_allow">Cho phép</string>
     <string name="browser_permission_block">Chặn</string>
-    <string name="browser_no_download">Trình duyệt chưa tải được tệp.</string>
     <string name="browser_crashed">Trang gặp sự cố và đã bị đóng. Bạn có thể mở lại.</string>
     <string name="browser_logged_in">Đã đăng nhập — UNI cũng có thể dùng nó cho các tác vụ.</string>
     <string name="browser_desktop">Máy tính</string>

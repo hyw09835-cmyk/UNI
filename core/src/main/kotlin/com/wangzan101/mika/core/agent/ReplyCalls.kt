@@ -38,6 +38,19 @@ internal class ReplyCalls(parts: List<Part>, accept: (CompletionPlanBlock.Extrac
                 put("message", Feedback["parallel_call_skipped"])
             }.toString(), isError = true)
         }
-        return Message(Role.Tool, results, Author.Mika)
+        return Message(Role.Tool, results, Author.UNI)
+    }
+
+    /** 回复被输出上限截断:参数可能只写了一半,一个调用也不执行,每个动作调用回一条截断错误让模型重来。 */
+    fun truncated(): Message = Message(Role.Tool, calls.map { call ->
+        reports[call.id] ?: Part.ToolResult(call.id, buildJsonObject {
+            put("ok", false)
+            put("error", TRUNCATED_CALL)
+            put("message", Feedback["truncated_call"])
+        }.toString(), isError = true)
+    }, Author.UNI)
+
+    companion object {
+        const val TRUNCATED_CALL = "truncated_tool_call"
     }
 }

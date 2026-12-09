@@ -53,14 +53,22 @@ class PairingNoticeTest {
         closed as PairingNotice.EnterCode
         assertNull(closed.port)
         assertTrue(closed.error!!.endsWith("拿新的码，再填一次"))
-        // 配对之后的失败请用户回 Mika
+        // 配对之后的失败请用户回 UNI
         assertEquals(
             PairingNotice.Problem("连上了,但没能准备好"),
             PairingNotice.of(BuiltinShellStatus.Failed(BuiltinShellFailure.HelperStartFailed), PairingDiscovery.Found(5)),
         )
     }
 
-    /** 配对失效:引导页让用户重新配对,找到配对窗口后和没配对时一样给输入框,还在找时一样先静静备好;没在找时照旧请用户回 Mika。 */
+    @Test
+    fun discoveryAfterAClosedWindowUpdatesTheNoticeOnlyWhenANewPortIsFound() {
+        val failure = BuiltinShellStatus.Failed(BuiltinShellFailure.PairingWindowClosed)
+        val retry = PairingNotice.of(failure, PairingDiscovery.Idle) as PairingNotice.EnterCode
+        assertEquals(retry, PairingNotice.of(failure, PairingDiscovery.Searching))
+        assertEquals(retry.copy(port = 38000), PairingNotice.of(failure, PairingDiscovery.Found(38000)))
+    }
+
+    /** 配对失效:引导页让用户重新配对,找到配对窗口后和没配对时一样给输入框,还在找时一样先静静备好;没在找时照旧请用户回 UNI。 */
     @Test
     fun revokedPairingGetsTheInputOnceThePairingWindowIsFound() {
         val revoked = BuiltinShellStatus.Failed(BuiltinShellFailure.AuthorizationRevoked)

@@ -39,7 +39,7 @@ class ConversationModelChoiceTest {
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val setups = mutableMapOf<String, ClientSetup>()
 
-    private fun store(conversations: ConversationStore? = null) = ProviderStore(tmp.root, AesGcmKeyCipher { key }, userAgent = "Mika/test",
+    private fun store(conversations: ConversationStore? = null) = ProviderStore(tmp.root, AesGcmKeyCipher { key }, userAgent = "UNI/test",
         externalConfigReferences = { conversations?.referencedModelConfigIds().orEmpty() }) { cfg, _, _, setup ->
         setups[cfg.model] = setup
         FakeModel(cfg.model, cfg.capabilities)
@@ -76,7 +76,7 @@ class ConversationModelChoiceTest {
         assertTrue(s.saveGroup(ModelGroup("g", "主力兜底", members = listOf(GroupMember(a, 0), GroupMember(b, 1)))))
         assertTrue(s.choose(ModelRole.Main, RoleChoice.Model(a)))
 
-        val pool = s.modelFor(ModelRole.Main, session, ModelChoice.Group("g")) as GroupPool
+        val pool = s.primaryModelFor(ModelRole.Main, session, ModelChoice.Group("g")) as GroupPool
         assertEquals("主力兜底", pool.groupName)
         assertEquals(listOf("m1", "m2"), pool.members.map { it.model.name })
     }
@@ -102,7 +102,7 @@ class ConversationModelChoiceTest {
 
         val v = s.member(p, "eye", vision = true)
         assertTrue(s.saveGroup(ModelGroup("gv", "gv", members = listOf(GroupMember(a), GroupMember(v)))))
-        assertTrue(s.modelFor(ModelRole.Vision, session, ModelChoice.Group("gv")) is GroupPool)
+        assertTrue(s.primaryModelFor(ModelRole.Vision, session, ModelChoice.Group("gv")) is GroupPool)
     }
 
     @Test fun visionFollowingGlobalTextOnlyGroupHasNoModel() {

@@ -2,7 +2,7 @@
 
 ## 通话功能（calls/）实现
 
-- Source: https://github.com/DzsGatsby/FlashPhone（Mika 的 Apache-2.0 fork）
+- Source: https://github.com/DzsGatsby/FlashPhone（UNI 的 Apache-2.0 fork）
 - License: Apache-2.0
 - Usage: 通话功能（拨号、接听、挂断、AI 接听、人工接管、PCM 音频桥、实时语音客户端）按上游
   Apache-2.0 许可并入,涉及:
@@ -12,14 +12,14 @@
   - `app/src/test/java/com/wangzan101/mika/calls/`
   - `app/src/test/java/com/wangzan101/mika/cap/phone/shell/ShellCallAudioTest.kt`
   - `core/src/test/kotlin/com/wangzan101/mika/core/mcp/McpCallToolsTest.kt`
-- Modifications: 默认问候语等产品文案按 Mika 调整为「Mika AI 电话助手」,相关测试断言随之同步。
+- Modifications: 默认问候语等产品文案按 UNI 调整为「UNI AI 电话助手」,相关测试断言随之同步。
 - Additional port: FlashPhone v1.1.6–v1.1.12 (through `8bcd8d89a20141f47d4d24c61debc42dabaa2676`):
   foreground voice briefing (`calls/briefing/`, `calls/ui/CallVoiceBriefingHost.kt`), call-bound DTMF
   (`CallDtmfExecutor`, `calls/ui/CallDtmfKeypad.kt`), protocol/ASR fixes and their unit/UI tests.
-  Adapted to Mika voice profiles, provider interface, existing task form, theme and translations;
+  Adapted to UNI voice profiles, provider interface, existing task form, theme and translations;
   FlashPhone standalone navigation, recording and remote-device services are not included.
 - Follow-up port: FlashPhone v1.1.13 (`554e69207de151329f71821f915cde997f8e69fc`),
-  per-carrier-call task binding and compact latest-transcript context; adapted to Mika's
+  per-carrier-call task binding and compact latest-transcript context; adapted to UNI's
   existing call card and transcript role labels, with ownership/lifetime regressions.
 - Follow-up port: FlashPhone v1.1.14 (`4f61f27fc3fc7c5b71262e775090ee9724d8bb6b`) and v1.1.15
   (`9b7b8fb75d0323e33a2bdd6a38ebb417b058eb78`, including `b19eed6a73505adbfa766ec6f1e117ae1ed0df78`), background standby
@@ -28,12 +28,12 @@
   path (`calls/CallStandbyPolicy.kt`), translated helper guidance, and the blocked-standby notification
   opening the existing standby checklist (`calls/CallStandbyService.kt`, `calls/ui/CallSettingsScreen.kt`,
   `ui/MainActivity.kt`, with `app/src/androidTest/java/com/wangzan101/mika/calls/ui/CallStandbyNotificationRouteTest.kt`).
-  Adapted to Mika's split call runtime, full-exit semantics and existing translations, with policy unit tests.
+  Adapted to UNI's split call runtime, full-exit semantics and existing translations, with policy unit tests.
 - Follow-up port: FlashPhone v1.1.16 (`2a46887f26a6f09f7fc664702d4e193c0b81e5b4`), dialer and
   call-history interactions: a collapsible dial pad whose keys and backspace edit at the
   cursor/selection (`calls/ui/CallDialNumberEdit.kt`, `calls/ui/CallTaskScreen.kt`), clearing
   the one-off task draft with an in-memory undo, and clearing the history search / resetting
-  filters (`calls/ui/CallHistorySection.kt`), with their unit/UI tests. Adapted to Mika's existing
+  filters (`calls/ui/CallHistorySection.kt`), with their unit/UI tests. Adapted to UNI's existing
   task form, theme and translations; SIM choice, outgoing review and locked dialling are unchanged.
   FlashPhone's standalone dialer layout, recording storage/playback and persisted drafts are not included.
 - Service: 实时语音经火山引擎（Volcengine）的 WebSocket 接口,凭证由用户在通话设置页填写。
@@ -44,7 +44,7 @@
 - License: Apache-2.0
 - Usage: 以 shell 身份取得系统上下文(ActivityThread / 伪装包名的 Context)的做法仿照 scrcpy。
   源文件头部保留出处:
-  - `app/src/main/java/com/wangzan101/mika/shell/ShellContext.kt`
+  - `app/src/main/java/com/wangzan101/mika/cap/phone/shell/ShellContext.kt`
 
 ## Apache Commons Compress
 
@@ -62,6 +62,14 @@ Copyright 2002-2025 The Apache Software Foundation
 This product includes software developed at
 The Apache Software Foundation (https://www.apache.org/).
 ```
+
+## SnakeYAML Engine
+
+- Project: https://bitbucket.org/snakeyaml/snakeyaml-engine
+- Artifact: `org.snakeyaml:snakeyaml-engine:2.10`
+- License: Apache-2.0
+- Usage: 以库的形式依赖,导入别家技能时解析 SKILL.md 头部的 YAML
+  (`core/src/main/kotlin/com/wangzan101/mika/core/learn/skills/SkillYaml.kt`)。
 
 ## Apache Commons Codec
 
@@ -192,7 +200,7 @@ The Apache Software Foundation (https://www.apache.org/).
 - SHA-256 (source archive): 29248aac2a7ce10c3bd5ee5602742ec33b2532310ff9cf73b79f3c133e5a5f68
 - Usage: 独立可执行程序。由 `tools/sandbox/build-native.sh` 从上述源码编译为
   `app/src/main/jniLibs/arm64-v8a/libproot.so` 与其载入器 `libproot_loader.so`,随 APK 发布;
-  Mika 只以子进程方式运行它,不链接它。源码地址、版本与校验值同时记录在 `tools/sandbox/sources.lock`。
+  UNI 只以子进程方式运行它,不链接它。源码地址、版本与校验值同时记录在 `tools/sandbox/sources.lock`。
   `libproot.so` 不内嵌载入器(只嵌空占位),运行时经 `PROOT_LOADER` 使用 `libproot_loader.so`。
 - Modifications: 打了四个补丁,同样以 GPL-2.0-or-later 发布:
   `tools/sandbox/patches/proot-0001-exitkill.patch`(跟踪选项加上 `PTRACE_O_EXITKILL`:PRoot 退出时内核杀掉所有被跟踪的进程);
@@ -204,7 +212,7 @@ The Apache Software Foundation (https://www.apache.org/).
   `tools/sandbox/patches/proot-0004-link2symlink-fstat-nonfile.patch`(link2symlink 扩展在 fstat 管道、套接字等非文件描述符时
   不再读未初始化的 stat 结构、把成功的调用改成失败)。
 - 附带组件 uthash(BSD 许可证,Copyright (c) Troy D. Hanson):PRoot 源码树以子模块形式引用它,
-  只有 `care` 扩展用到;源码归档里该目录为空,Mika 的编译不包含 `care`,因此 `libproot.so` 里没有 uthash 的代码。
+  只有 `care` 扩展用到;源码归档里该目录为空,UNI 的编译不包含 `care`,因此 `libproot.so` 里没有 uthash 的代码。
 
 ## talloc
 
@@ -215,7 +223,7 @@ The Apache Software Foundation (https://www.apache.org/).
 - Source: https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz
 - Version: 2.4.3
 - SHA-256 (source archive): dc46c40b9f46bb34dd97fe41f548b0e8b247b77a918576733c528e83abd854dd
-- Usage: 只编译 `talloc.c`(未修改),静态链接进独立可执行程序 `libproot.so`;Mika 自身不链接它。
+- Usage: 只编译 `talloc.c`(未修改),静态链接进独立可执行程序 `libproot.so`;UNI 自身不链接它。
   重新链接所需的全部源码与编译脚本见 `tools/sandbox/`。
 
 ## Alpine Linux
@@ -225,7 +233,7 @@ The Apache Software Foundation (https://www.apache.org/).
 - License: 各软件包各自的许可证(GPL、LGPL、MIT、BSD、MPL 等);逐个软件包的名称、版本与许可证见
   `app/src/main/assets/runtime/packages.json`,App 的「开源许可」页也逐个列出
 - Usage: **随 APK 发布**,文件 `app/src/main/assets/runtime/rootfs.tar.xz`,由 `tools/sandbox/build-runtime.py`
-  按 `tools/sandbox/runtime/sources.lock` 从 Alpine 官方源取得并核对签名后生成;Mika 只以子进程方式运行其中的程序,不链接它们。
+  按 `tools/sandbox/runtime/sources.lock` 从 Alpine 官方源取得并核对签名后生成;UNI 只以子进程方式运行其中的程序,不链接它们。
   GPL/LGPL/MPL 软件包的对应源码(Alpine 的构建配方与上游源码)随每个版本放进 `mika-<版本>-gpl-sources.tar.gz`,
   做法见 `tools/sandbox/README.md`。
 
@@ -254,7 +262,7 @@ The Apache Software Foundation (https://www.apache.org/).
 - Project: https://github.com/commonmark/commonmark-java
 - Artifacts: `org.commonmark:commonmark:0.30.1`、`commonmark-ext-gfm-tables:0.30.1`、`commonmark-ext-gfm-strikethrough:0.30.1`
 - License: BSD-2-Clause
-- Usage: 以库的形式依赖,未修改其代码;把对话里回答的 Markdown 解析成语法树,再由 Mika 自己的界面代码显示
+- Usage: 以库的形式依赖,未修改其代码;把对话里回答的 Markdown 解析成语法树,再由 UNI 自己的界面代码显示
   (`app/src/main/java/com/wangzan101/mika/ui/MarkdownModel.kt`)。
 - License text:
 
@@ -545,4 +553,64 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## models.dev
+
+- Project: https://models.dev
+- License: MIT
+- Usage: 内置的模型资料(上下文、看图、工具调用、思考)由 models.dev 的数据生成,只补服务商模型列表没给的字段:
+  - `core/src/main/resources/models/catalog.json`(由 `tools/models/refresh-catalog.py` 生成)
+
+```
+MIT License
+
+Copyright (c) 2025 models.dev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## jsoup
+
+- Project: https://jsoup.org/
+- Artifact: `org.jsoup:jsoup:1.18.3`
+- License: MIT
+- Usage: 以库的形式依赖,未修改其代码;web_fetch 直接取页面时把 HTML 解析成可读文字
+  (`core/src/main/kotlin/com/wangzan101/mika/core/search/HtmlReader.kt`)。
+- License text:
+
+```
+The MIT License
+
+Copyright (c) 2009-2025 Jonathan Hedley <https://jsoup.org/>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
 ```

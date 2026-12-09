@@ -2,6 +2,7 @@ package com.wangzan101.mika.settings
 
 import com.wangzan101.mika.core.model.Capabilities
 import com.wangzan101.mika.core.model.ListedModel
+import com.wangzan101.mika.core.model.ModelFacts
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -30,7 +31,7 @@ data class ModelOption(
 object ModelOptions {
     /**
      * 把列出的模型和预设能力合并。可当主模型的排前面,其余保持服务商给的顺序。
-     * 只写了 Mika 不会说的接口协议的模型(见 [ListedModel.usable])对话调用必然失败,默认不列;
+     * 只写了 UNI 不会说的接口协议的模型(见 [ListedModel.usable])对话调用必然失败,默认不列;
      * [includeUnsupported] 为真时也列(服务商详情、声音模型要看完整目录)。
      */
     fun merge(listed: List<ListedModel>, base: Capabilities, includeUnsupported: Boolean = false): List<ModelOption> =
@@ -110,7 +111,7 @@ object ModelOptions {
     /**
      * 一个服务商可选的全部模型:记住的列表(合并能力初值;已有配置的用配置里的能力),
      * 再加上已有配置、但列表里没有的模型(例如手动填的),和手填过、还没有配置的([Provider.typedModels])。
-     * [includeTts] 为真时也列列表里写明 Mika 不会说的接口协议的模型(服务商详情要看完整目录)。
+     * [includeTts] 为真时也列列表里写明 UNI 不会说的接口协议的模型(服务商详情要看完整目录)。
      * 用户说过能不能看图的([Provider.visionOverrides])按用户说的。
      */
     fun ofProvider(p: Provider, configs: List<ProviderConfig>, includeTts: Boolean = false): List<ModelOption> =
@@ -123,7 +124,8 @@ object ModelOptions {
         val saved = configs.filter { it.providerId == p.id }
         val byModel = saved.associateBy { it.model }
         val base = baseOf(p)
-        val listed = merge(p.models.orEmpty(), base, includeUnsupported = includeTts).map { o -> byModel[o.id]?.let { o.copy(capabilities = it.capabilities) } ?: o }
+        // 列表没给的能力先用内置模型资料补,再落到预设初值
+        val listed = merge(p.models.orEmpty().map { ModelFacts.fill(p.baseUrl, it) }, base, includeUnsupported = includeTts).map { o -> byModel[o.id]?.let { o.copy(capabilities = it.capabilities) } ?: o }
         val rest = saved.filter { c -> listed.none { it.id == c.model } }.map {
             // 列不出模型的那家,模型都是手填的;有列表的,列表后来没了的那个不算手填
             val typed = it.model in p.typedModels || p.models?.isEmpty() == true
@@ -226,5 +228,8 @@ object ProviderConnection {
     fun nameForUrl(baseUrl: String): String =
         ProviderPresets.forBaseUrl(baseUrl)?.label ?: baseUrl.trim().toHttpUrlOrNull()?.host ?: baseUrl.trim()
 
-    fun normalizeUrl(url: String) = url.trim().trimEnd('/')
+    fun normalizeUrl(url: String): String {
+        val trimmed = url.trim()
+        return Provider.cleanBaseUrl(trimmed) ?: trimmed.toHttpUrlOrNull()?.toString()?.trimEnd('/') ?: trimmed.trimEnd('/')
+    }
 }

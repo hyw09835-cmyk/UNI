@@ -21,7 +21,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
-/** Pipes carry 16 kHz input and 24 kHz output, PCM16 LE mono. Nothing is written to storage. */
+/** Pipes carry 16 kHz input and 24 kHz output, PCM16 LE mono. Only an opted-in [CallRecorder] writes audio to storage. */
 internal class CallPcmBridge(
     private val capture: InputStream,
     private val playback: OutputStream,
@@ -40,9 +40,11 @@ internal class CallPcmBridge(
         onStage: (CallVoiceStage) -> Unit = {},
         /** 拨号键以外的工具交给电话前台([PhoneDesk.execute]);没有前台时一律 unsupported。 */
         desk: (suspend (String, JsonObject) -> JsonObject)? = null,
+        /** 用户开了通话录音时:对方送出去的帧、AI 真正写进上行的块各抄一份(#820)。 */
+        recorder: CallRecorder? = null,
     ): Unit = coroutineScope {
         var stage = CallVoiceStage.Listening
-        val playbackQueue = CallPlaybackQueue()
+        val playbackQueue = CallPlaybackQueue(session.playbackBufferBytes)
         val writerLock = Mutex()
         val assistantText = StringBuilder()
         val farewell = CallFarewellPlayback()
@@ -74,7 +76,9 @@ internal class CallPcmBridge(
                 try {
                     writerLock.withLock {
                         if (playbackQueue.isCurrent(block)) {
+                            val at = if (recorder != null) android.os.SystemClock.elapsedRealtimeNanos() else 0L
                             callPipeIo { playback.write(pcm, 0, block.byteCount) }
+                            recorder?.assistant(pcm, block.byteCount, at)
                             counters?.outputWritten(block.byteCount)
                         }
                     }
@@ -85,7 +89,7 @@ internal class CallPcmBridge(
         }
         try {
             if (!session.setMuted(false) || (greeting.isNotBlank() && !session.sendGreeting(greeting))) {
-                throw CallMediaFailure("语音服务未接受本次通话的开场白")
+                throw CallMediaFailure(CallMsg.GREETING_REJECTED())
             }
             val input = launch(Dispatchers.IO) {
                 val inputPacer = CallInputPacer(session.inputChunkBytes, session.inputSampleRate)
@@ -93,12 +97,13 @@ internal class CallPcmBridge(
                 var position = 0
                 while (true) {
                     val count = callPipeIo { capture.read(frame, position, frame.size - position) }
-                    if (count < 0) throw CallMediaFailure("运营商音频输入已断开")
+                    if (count < 0) throw CallMediaFailure(CallMsg.CARRIER_INPUT_DISCONNECTED())
                     if (count == 0) continue
                     position += count
                     if (position == frame.size) {
-                        if (!inputPacer.send { session.sendPcm16(frame) }) throw CallMediaFailure("语音服务音频输入已中断")
+                        if (!inputPacer.send { session.sendPcm16(frame) }) throw CallMediaFailure(CallMsg.VOICE_INPUT_INTERRUPTED())
                         counters?.inputAccepted(frame, System.nanoTime())
+                        recorder?.caller(frame)
                         position = 0
                     }
                 }
@@ -113,7 +118,7 @@ internal class CallPcmBridge(
                                 val queuedBytes = playbackQueue.offer(event.pcm)
                                 if (queuedBytes == null) {
                                     counters?.outputRejected()
-                                    throw CallMediaFailure("通话待播音频积压超过安全上限，已交还系统")
+                                    throw CallMediaFailure(CallMsg.PLAYBACK_BACKLOG())
                                 }
                                 cancelFarewellWaiter()
                                 farewell.audio(event.pcm.size)
@@ -131,10 +136,10 @@ internal class CallPcmBridge(
                                     val cleared = interruptPlayback() && withTimeoutOrNull(750) {
                                         writerLock.withLock { interruptPlayback() }
                                     } == true
-                                    if (!cleared) throw CallMediaFailure("通话音频无法及时停止，已交还系统")
+                                    if (!cleared) throw CallMediaFailure(CallMsg.AUDIO_STOP_FAILED())
                                     farewell.afterPairedFlush()
                                     if (truncation?.interrupt(heardFrames) == false) {
-                                        throw CallMediaFailure("无法同步已播放的电话音频，已交还系统")
+                                        throw CallMediaFailure(CallMsg.PLAYBACK_SYNC_FAILED())
                                     }
                                 }
                                 // Some providers report a second cancellation after user speech starts.
@@ -178,7 +183,7 @@ internal class CallPcmBridge(
                                             desk?.invoke(event.name, event.arguments) ?: buildJsonObject { put("status", "unsupported") }
                                         } catch (cancelled: CancellationException) { throw cancelled }
                                         catch (_: Exception) { buildJsonObject { put("status", "failed") } }
-                                        if (!session.sendToolResult(event.callId, result)) throw CallMediaFailure("电话前台结果无法回传，已交还系统")
+                                        if (!session.sendToolResult(event.callId, result)) throw CallMediaFailure(CallMsg.DESK_RESULT_FAILED())
                                     }
                                     return@collect
                                 }
@@ -190,7 +195,7 @@ internal class CallPcmBridge(
                                         put("requested_digits", result.requestedDigits)
                                         put("remote_confirmed", false)
                                         put("next", "Wait for the next phone prompt; never retry uncertain or partial input automatically.")
-                                    })) throw CallMediaFailure("电话按键结果无法回传，已交还系统")
+                                    })) throw CallMediaFailure(CallMsg.DTMF_RESULT_FAILED())
                                 }
                                 if (digits.isEmpty() || digits.length > 32 ||
                                     digits.any { it !in "0123456789*#" }) {
@@ -209,11 +214,11 @@ internal class CallPcmBridge(
                                 }
                             }
                             is VolcRealtimeEvent.Failed -> throw event.error
-                            VolcRealtimeEvent.Closed -> throw CallMediaFailure("实时语音会话已结束，电话由系统处理")
+                            VolcRealtimeEvent.Closed -> throw CallMediaFailure(CallMsg.SESSION_ENDED())
                             else -> Unit
                         }
                     }
-                    throw CallMediaFailure("实时语音连接已断开，电话由系统处理")
+                    throw CallMediaFailure(CallMsg.CONNECTION_LOST())
                 } finally {
                     input.cancel()
                     flushAssistantText()
@@ -330,8 +335,12 @@ internal class CallPlaybackQueue(capacityBytes: Int = MAX_PENDING_BYTES) {
     }
 }
 
-internal fun callAudioHasStarted(greeting: String, downBytes: Long, upBytes: Long): Boolean =
-    downBytes > 0 && (greeting.isBlank() || upBytes > 0)
+/**
+ * 双向音频算建好了:收到了对方的声音,并且开场白已经送出去声音,或者已经听出对方说的话。
+ * 对方一接起来就说话时开场白会晚出声,等一轮「听、想、说」常超过门狗的 7 秒;听得出对方的话就说明电话是通的。
+ */
+internal fun callAudioHasStarted(greeting: String, downBytes: Long, upBytes: Long, heardOther: Boolean = false): Boolean =
+    downBytes > 0 && (greeting.isBlank() || upBytes > 0 || heardOther)
 
 /** Closing a cancelled worker's pipe is expected; its IOException must not replace the cancellation. */
 internal suspend inline fun <T> callPipeIo(action: () -> T): T {
@@ -349,4 +358,4 @@ internal suspend inline fun <T> callPipeIo(action: () -> T): T {
     return value
 }
 
-internal class CallMediaFailure(message: String) : Exception(message)
+internal class CallMediaFailure(override val text: CallText) : Exception(text.model), CallTextError

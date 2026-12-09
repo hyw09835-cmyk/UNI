@@ -62,7 +62,6 @@
         <item quantity="other">%1$d bước</item>
     </plurals>
     <string name="timeline_criteria">Thế nào là hoàn thành</string>
-    <string name="timeline_outcome">Kết quả</string>
     <string name="timeline_check">Kiểm tra</string>
     <string name="timeline_duration">Thời gian thực hiện</string>
     <string name="timeline_more">Thêm chi tiết</string>
@@ -81,13 +80,14 @@
         <item quantity="other">Đã xem %1$d lần</item>
     </plurals>
     <string name="effect_small_change">Thay đổi một chút</string>
-    <string name="timeline_hide_screen">Ẩn màn hình</string>
-    <string name="timeline_show_screen">Xem màn hình tại thời điểm đó</string>
     <string name="timeline_step_screen">Màn hình ở bước %1$d</string>
     <string name="timeline_export">Xuất bản ghi sử dụng</string>
     <string name="timeline_export_hint">Lưu mức sử dụng token của mỗi câu trả lời của mô hình và các sự kiện nén ngữ cảnh dưới dạng JSONL.</string>
     <string name="timeline_exported">Đã lưu bản ghi sử dụng</string>
     <string name="timeline_export_failed">Không xuất được bản ghi sử dụng. Kiểm tra rằng bản ghi khả dụng và nơi đích ghi được.</string>
+    <string name="timeline_export_run">Xuất bản ghi lần chạy này</string>
+    <string name="timeline_export_run_hint">Đóng gói các bước của lần chạy này (đã ẩn dữ liệu nhạy cảm), cảnh báo gần đây và bản ghi sự cố của UNI thành tệp zip để chia sẻ. Không bao gồm ảnh chụp màn hình.</string>
+    <string name="timeline_export_run_failed">Không thể xuất bản ghi lần chạy này. Bản ghi có thể đã bị xóa.</string>
     <string name="timeline_running">Đang chạy</string>
     <string name="timeline_step_limit">Các bước</string>
     <string name="timeline_step_limit_value">%1$d / %2$d</string>

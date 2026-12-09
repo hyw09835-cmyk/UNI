@@ -67,6 +67,7 @@ object CardCopy {
     val TAKE_OVER: String get() = tr(R.string.action_take_over)
     val RESUME: String get() = tr(R.string.chat_continue)
     val APPROVE_ONCE_ONLY: String get() = tr(R.string.card_approve_once)
+    val APPROVE_FOR_TASK: String get() = tr(R.string.confirm_allow_task)
     val DECLINE: String get() = tr(R.string.action_decline)
     val SEE_PROCESS: String get() = tr(R.string.card_see_process)
     val BACK_TO_MIKA: String get() = tr(R.string.card_back_to_mika)
@@ -81,7 +82,10 @@ object CardCopy {
     val HIDE_CAPSULE: String get() = tr(R.string.capsule_hide)
 
     /** 关掉胶囊后的提示:到哪里重新打开(「设置 › 悬浮胶囊」,名字和设置里的一致)。 */
-    fun hiddenHint(): String = tr(R.string.capsule_hidden_hint, tr(R.string.settings_title), tr(R.string.capsule_settings_title))
+    /** 关掉胶囊后的提示:在哪里重新打开;[tile] 时(打开了「允许添加到快捷设置」)也说可以点快捷设置磁贴。 */
+    fun hiddenHint(tile: Boolean = false): String =
+        if (tile) tr(R.string.capsule_hidden_hint_tile, tr(R.string.settings_title), tr(R.string.capsule_settings_title), tr(R.string.capsule_tile_label))
+        else tr(R.string.capsule_hidden_hint, tr(R.string.settings_title), tr(R.string.capsule_settings_title))
 }
 
 /** 卡片上的按钮;都转成任务服务现有的动作(见 [CapsuleController])。[runKey] 是按下时那件事的编号。 */
@@ -92,8 +96,10 @@ interface CardActions {
     fun resume(runKey: String)
     fun answer(runKey: String, text: String)
     fun approve(runKey: String, requestKey: Int)
+    /** 同意,并且这次任务内同类的不再问;默认同 [approve]。 */
+    fun approveForTask(runKey: String, requestKey: Int) = approve(runKey, requestKey)
     fun decline(runKey: String, requestKey: Int)
-    fun openMika(conversationId: String)
+    fun openUNI(conversationId: String)
     fun zoom(on: Boolean)
     /** 点了底部的输入框:这时浮层才改成能接收键盘。 */
     fun openInput()
@@ -106,15 +112,17 @@ interface CardActions {
     fun loadEarlier()
     /** 输入框左边的截屏按钮:卡片先藏起来,截下用户此刻的屏幕,挂在输入框上面。 */
     fun captureScreen()
+    /** 长按截屏按钮:冻结当前画面后框选。点按仍走 [captureScreen],长按不会再点按一次。 */
+    fun captureRegion() {}
     /** 附件条上的 ×:不要这张截图。 */
     fun dropScreen()
     /** 留在后台运行的那一页的卡片上的「关闭网页」。 */
     fun closeKeptPage() {}
     /** 卡片最底下的「关闭悬浮胶囊」:设置里的开关改成关闭,胶囊和卡片当场收掉(任务照常跑、照常发通知)。 */
     fun hideCapsule() {}
-    /** 空闲卡片上的「教 Mika」。 */
+    /** 空闲卡片上的「教 UNI」。 */
     fun teach() {}
-    /** 空闲卡片上的「语音聊天」:打开 Mika 直进通话页。 */
+    /** 空闲卡片上的「语音聊天」:打开 UNI 直进通话页。 */
     fun voiceChat() {}
     /** 胶囊卡片里切换「引导 / 排队」。 */
     fun setFollowUpMode(mode: FollowUpMode) {}
@@ -122,7 +130,7 @@ interface CardActions {
     fun askQuit() {}
     /** 退出确认里的「取消」:回到刚才那张卡片。 */
     fun cancelQuit() {}
-    /** 退出确认里的「退出」:真正完全退出 Mika。 */
+    /** 退出确认里的「退出」:真正完全退出 UNI。 */
     fun quit() {}
 }
 
@@ -175,7 +183,7 @@ fun CapsuleCard(
     onQueued: (() -> Unit)? = null,
 ) {
     val field = CapsuleCards.input(card)
-    // 任务还在进行(干活中、Mika 问你、等条件)时,停止和对话页一样放在输入框右边,不另占一个按钮
+    // 任务还在进行(干活中、UNI 问你、等条件)时,停止和对话页一样放在输入框右边,不另占一个按钮
     val stopKey = CapsuleCards.stopKey(card)
     val h = if (height == Dp.Unspecified) (LocalConfiguration.current.screenHeightDp * CardDocking.SHARE).dp else height
     val report by rememberUpdatedState(onHandle)

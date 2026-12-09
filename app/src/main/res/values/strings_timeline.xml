@@ -63,7 +63,6 @@
         <item quantity="other">%1$d steps</item>
     </plurals>
     <string name="timeline_criteria">What counts as done</string>
-    <string name="timeline_outcome">Outcome</string>
     <string name="timeline_check">Check</string>
     <string name="timeline_duration">Time taken</string>
     <string name="timeline_more">More details</string>
@@ -85,13 +84,14 @@
         <item quantity="other">Viewed %1$d times</item>
     </plurals>
     <string name="effect_small_change">Changed a little</string>
-    <string name="timeline_hide_screen">Hide screen</string>
-    <string name="timeline_show_screen">See the screen at the time</string>
     <string name="timeline_step_screen">Screen at step %1$d</string>
     <string name="timeline_export">Export usage records</string>
     <string name="timeline_export_hint">Save the token usage of each model reply and context compaction events as JSONL.</string>
     <string name="timeline_exported">Usage records saved</string>
     <string name="timeline_export_failed">Couldn’t export the usage records. Check that the record is available and the destination is writable.</string>
+    <string name="timeline_export_run">Export this run record</string>
+    <string name="timeline_export_run_hint">Pack this run’s steps (sensitive data masked), UNI’s recent warnings and crash records into a zip and share it. Screenshots are not included.</string>
+    <string name="timeline_export_run_failed">Couldn’t export this run record. The record may have been cleared.</string>
     <string name="timeline_running">Running</string>
     <string name="timeline_step_limit">Steps</string>
     <string name="timeline_step_limit_value">%1$d / %2$d</string>

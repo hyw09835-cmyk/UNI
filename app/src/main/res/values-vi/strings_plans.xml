@@ -6,7 +6,7 @@
     <string name="trigger_not_started">Tác vụ theo lịch chưa bắt đầu</string>
     <string name="trigger_interrupted_body">Một tác vụ theo lịch bị gián đoạn và không thể xác nhận kết quả. Hãy kiểm tra trước xem thực tế đã xảy ra điều gì; UNI sẽ không tự động lặp lại.</string>
     <string name="trigger_unconfirmed">Kết quả tác vụ theo lịch cần kiểm tra</string>
-    <string name="trigger_unlock_failed">Tác vụ theo lịch không thể đánh thức hoặc mở khóa điện thoại. Hãy mở khóa trước lần chạy tiếp theo, hoặc kiểm tra mục “Cho phép đánh thức và mở khóa từ xa” cùng thông tin khóa màn hình đã lưu trong Cài đặt › Kết nối máy tính.</string>
+    <string name="trigger_unlock_failed">Tác vụ theo lịch không thể đánh thức hoặc mở khóa điện thoại. Hãy mở khóa trước lần chạy tiếp theo, hoặc kiểm tra mục “Cho phép đánh thức và mở khóa từ xa” cùng thông tin khóa màn hình đã lưu trong Cài đặt › Nâng cao › Kết nối máy tính.</string>
     <string name="trigger_alarm_title">Tác vụ theo lịch cần quyền “Báo thức &amp; nhắc nhở”</string>
     <string name="trigger_alarm_body">Không có quyền này, tác vụ theo lịch có thể chạy muộn hoặc không chạy. Nhấn vào đây để bật.</string>
     <string name="op_failed">Đã xảy ra lỗi</string>
@@ -21,7 +21,6 @@
     <string name="plans_run_now">Chạy ngay</string>
     <string name="plans_edit_time">Sửa</string>
     <string name="plans_edit_title">Sửa tác vụ theo lịch</string>
-    <string name="plans_edit_label">Lần chạy đầu tiên: yyyy-MM-dd HH:mm</string>
     <string name="plans_preview">Các lần chạy tiếp theo:</string>
     <string name="plans_need_future">Nhập thời gian hợp lệ trong tương lai</string>
     <string name="plans_create_title">Tác vụ theo lịch mới</string>
@@ -33,7 +32,6 @@
     <string name="plans_repeat_interval">Khoảng lặp</string>
     <string name="plans_repeat_weekly">Hàng tuần</string>
     <string name="plans_interval_minutes">Lặp lại mỗi (phút)</string>
-    <string name="plans_clock">Giờ địa phương (cách nhau bằng dấu phẩy)</string>
     <string name="plans_pick_time">Chọn giờ</string>
     <string name="plans_add_time">Thêm giờ</string>
     <string name="plans_remove_time">Xóa giờ này</string>
@@ -66,7 +64,6 @@
     <string name="plans_delete_title">Xóa tác vụ theo lịch này?</string>
     <string name="plans_done">Xong</string>
     <string name="plans_checked">Đã kiểm tra</string>
-    <string name="plans_check_failed">Kiểm tra thất bại</string>
     <string name="plans_result_pending">Kết quả cần kiểm tra</string>
     <string name="plans_every_day">Mỗi ngày</string>
     <plurals name="plans_every_minutes">
@@ -76,6 +73,7 @@
     <string name="plans_next">%1$s · tiếp theo %2$s</string>
     <string name="plans_condition">Chỉ chạy nếu: %1$s · %2$s</string>
     <string name="plans_last">Lần cuối %1$s · %2$s</string>
+    <string name="plans_failed_reason">Không thành công: %1$s</string>
     <string name="plans_never_run">Chưa chạy lần nào</string>
     <string name="plans_source_user">Thủ công</string>
     <string name="plans_source_model">Mô hình</string>
@@ -128,4 +126,16 @@
     <string name="plans_screen_off_fix">Khắc phục</string>
     <string name="plans_screen_off_foot">Lời nhắc, bước web và sandbox chạy khi tắt màn hình mà không cần mở khóa. Khóa hình vẽ không thể tự động mở.</string>
     <string name="plans_screen_off_open_failed">Không mở được trang cài đặt này. Hãy tìm UNI trong Cài đặt hệ thống.</string>
+    <string name="plans_preauth_call_title">Cấp phép trước cuộc gọi AI</string>
+    <string name="plans_preauth_call_sub">Cho phép tác vụ đã lên lịch gọi đến một số chính xác mà không cần xác nhận trực tiếp</string>
+    <string name="plans_preauth_call_number">Số đã duyệt</string>
+    <string name="plans_preauth_call_number_hint">vd. +1 202 555 0123</string>
+    <string name="plans_preauth_call_foot">Chỉ số chính xác này mới được gọi tự động khi lịch chạy. Mọi số khác vẫn cần xác nhận trực tiếp.</string>
+    <string name="plans_preauth_call_invalid">Nhập số điện thoại: 7–15 chữ số, có thể bắt đầu bằng +</string>
+    <string name="plans_completed_n">Xong %1$d</string>
+    <string name="plans_none_completed">Chưa có nhiệm vụ một lần nào hoàn thành</string>
+    <string name="plans_exit_after_title">Thoát UNI sau khi tác vụ hẹn giờ xong</string>
+    <string name="plans_exit_after_sub">Khi một tác vụ hẹn giờ xong và không còn tác vụ nào khác đang chạy, UNI sẽ thoát và dừng các dịch vụ nền, kể cả kết nối máy tính và WeChat. Tác vụ hẹn giờ tiếp theo vẫn chạy đúng giờ; mở UNI để khôi phục tất cả.</string>
+    <string name="plans_screen_off_unsupported">Điện thoại này không thể tự chạy khi đang khóa (dưới Android 13). Các bước trên điện thoại sẽ chờ bạn mở khóa</string>
+    <string name="plans_screen_off_unsupported_value">Không hỗ trợ</string>
 </resources>

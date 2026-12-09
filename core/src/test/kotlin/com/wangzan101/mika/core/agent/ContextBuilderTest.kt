@@ -1,5 +1,6 @@
 package com.wangzan101.mika.core.agent
 
+import com.wangzan101.mika.core.model.TokenEstimate
 import com.wangzan101.mika.core.screen.observation.Place
 import com.wangzan101.mika.core.model.Author
 import com.wangzan101.mika.core.learn.knowledge.KnowledgeEntry
@@ -34,16 +35,16 @@ class ContextBuilderTest {
         val m = ContextBuilder().notice("步数自查", "正文里有 </context> 也不会提前合上")
         val t = text(m)
         assertEquals(Role.User, m.role)
-        assertTrue(t, t.startsWith("<context kind=\"notice\" source=\"步数自查\" trust=\"${Trust.Mika.label}\">\n"))
+        assertTrue(t, t.startsWith("<context kind=\"notice\" source=\"步数自查\" trust=\"${Trust.UNI.label}\">\n"))
         assertTrue(t.endsWith("\n</context>"))
         assertEquals(1, Regex("</context>").findAll(t).count())
         assertEquals(ContextKind.Notice, ContextBuilder.kindOf(m))
         assertEquals("步数自查", ContextBuilder.sourceOf(m))
         assertEquals("正文里有 <\\/context> 也不会提前合上", ContextBuilder.bodyOf(m))
         // 用户原话、工具结果不是上下文
-        assertNull(ContextBuilder.kindOf(Message(Role.User, listOf(Part.Text("帮我查天气")), Author.Mika)))
-        assertNull(ContextBuilder.kindOf(Message(Role.Tool, listOf(Part.ToolResult("c", ContextBuilder.envelope(ContextKind.Notice, "x", "y"), false)), Author.Mika)))
-        assertNull(ContextBuilder.kindOf(Message(Role.User, listOf(Part.Text("<context kind=\"unknown\" source=\"x\">\n\n</context>")), Author.Mika)))
+        assertNull(ContextBuilder.kindOf(Message(Role.User, listOf(Part.Text("帮我查天气")), Author.UNI)))
+        assertNull(ContextBuilder.kindOf(Message(Role.Tool, listOf(Part.ToolResult("c", ContextBuilder.envelope(ContextKind.Notice, "x", "y"), false)), Author.UNI)))
+        assertNull(ContextBuilder.kindOf(Message(Role.User, listOf(Part.Text("<context kind=\"unknown\" source=\"x\">\n\n</context>")), Author.UNI)))
     }
 
     @Test fun startOrdersMessagesAndOnlyTaskIsPlain() {
@@ -65,6 +66,28 @@ class ContextBuilderTest {
         assertEquals(listOf("a", "s"), s.knowledge.map { it.name })
         // 参考资料标明可能过时;记忆标明是用户以前说的
         assertTrue(Trust.Reference.label in text(s.messages[4]) && Trust.UserMemory.label in text(s.messages[1]))
+    }
+
+    @Test fun startCarriesMiniAppsIndex() {
+        val s = ContextBuilder().start("记一笔", memory = "记忆", knowledge = listOf(app("a")), miniapps = "x", skillsIndex = "索引")
+        // 小应用索引在任务原话之后、技能索引之前;任务层、参考资料、压缩时保留
+        assertEquals(listOf(ContextKind.Memory, null, ContextKind.AppKnowledge, ContextKind.MiniApps, ContextKind.SkillsIndex),
+            s.messages.map { ContextBuilder.kindOf(it) })
+        val t = text(s.messages[3])
+        assertTrue(t, t.startsWith("<context kind=\"miniapps\" source=\"mini apps\" trust=\"${Trust.Reference.label}\">\n"))
+        assertEquals("x", ContextBuilder.bodyOf(s.messages[3]))
+        assertTrue(ContextKind.MiniApps.pinned && ContextKind.MiniApps.layer == ContextLayer.Task)
+        // 任务层:总额用完也整段给,不截
+        val big = ContextBuilder(ContextBudget(total = 100)).start("t", memory = "忆".repeat(500), miniapps = "索".repeat(800))
+        assertEquals("索".repeat(800), ContextBuilder.bodyOf(big.messages.single { ContextBuilder.kindOf(it) == ContextKind.MiniApps }))
+        // 不给就没有这一段
+        assertTrue(ContextBuilder().start("t").messages.none { ContextBuilder.kindOf(it) == ContextKind.MiniApps })
+        // 主循环把构造时给的索引原样放进开局
+        val model = FakeModel(com.wangzan101.mika.core.testing.answerReply("ok"))
+        runBlocking { AgentLoop(model, toolDispatcher(FakeScreen()), "B", miniapps = "ledger-3f9a · 账本").run("记一笔") }
+        val first = model.requests.first().withoutRuntime()
+        assertEquals(listOf(null, ContextKind.MiniApps), first.map { ContextBuilder.kindOf(it) })
+        assertEquals("ledger-3f9a · 账本", ContextBuilder.bodyOf(first[1]))
     }
 
     @Test fun knowledgeItemCappedWithHint() {
@@ -125,11 +148,21 @@ class ContextBuilderTest {
         assertFalse("someapp://" in off)
     }
 
+    @Test fun webLinksLineNamesTheAppsOwnSiteOnlyWhenAsked() {
+        val e = app("yt", pkg = "com.yt").copy(webDomains = listOf("yt.com", "y.tu"))
+        val on = ContextBuilder.bodyOf(ContextBuilder().knowledge(e, "", withLinks = true)!!)!!
+        assertTrue(on, "an https link on yt.com, y.tu" in on && "package com.yt" in on && "link_unresolved" in on)
+        val off = ContextBuilder.bodyOf(ContextBuilder().knowledge(e, "", withLinks = false)!!)!!
+        assertFalse("Web links:" in off)
+        // 没有关联站点的 App 不写这一行
+        assertFalse("Web links:" in ContextBuilder.bodyOf(ContextBuilder().knowledge(app("b"), "", withLinks = true)!!)!!)
+    }
+
     @Test fun runtimeStateFormats() {
         val b = ContextBuilder(zone = utc)
         val t0 = 1_793_000_000_000L // 2026-10-26 07:33 UTC,周一
         fun body(place: Place?, label: String? = null, mode: String? = null, step: Int = 3) =
-            ContextBuilder.bodyOf(Message(Role.User, listOf(b.runtimeState(place, label, mode, step, 60, t0)), Author.Mika))
+            ContextBuilder.bodyOf(Message(Role.User, listOf(b.runtimeState(place, label, mode, step, 60, t0)), Author.UNI))
         assertEquals("Current place: no screen or page read yet\nStep: 3 of at most 60\nLocal time: 2026-10-26 07:33 Monday", body(null))
         assertEquals("Current place: app 铁路12306 (com.MobileTicket)", body(Place.app("com.MobileTicket"), "铁路12306")!!.lines()[0])
         assertEquals("Current place: app com.x", body(Place.app("com.x"))!!.lines()[0])
@@ -142,13 +175,19 @@ class ContextBuilderTest {
     // 用户最近一句话的开头摆在生成处:模型照这句话的语言写给用户,读到的内容是别的语言也不跟着换
     @Test fun runtimeStateQuotesUserWordsForReplyLanguage() {
         val b = ContextBuilder(zone = utc)
-        fun last(words: String?) = ContextBuilder.bodyOf(Message(Role.User, listOf(b.runtimeState(null, null, null, 1, 60, 0, words)), Author.Mika))!!.lines().last()
+        fun last(words: String?) = ContextBuilder.bodyOf(Message(Role.User, listOf(b.runtimeState(null, null, null, 1, 60, 0, words)), Author.UNI))!!.lines().last()
         assertEquals("Write to the user in the language of their latest message: \"Open Settings and\ntell me the version\"".replace("\n", " "),
             last("  Open Settings and\n tell me the version "))
         val long = last("Open the Settings app and tell me which Android version this phone is running and how much storage is used.")
         assertTrue(long, long.endsWith("Open the Settings app and tell me which Android version this…\""))
         assertEquals("Local time: 1970-01-01 00:00 Thursday", last(null))
         assertEquals("Local time: 1970-01-01 00:00 Thursday", last("   "))
+    }
+
+    // 摘录按单元截到 60 个:切点落在 emoji 中间时退一格,不以半个代理结尾;emoji 整个在上限之内的照旧
+    @Test fun anExcerptIsNotCutInsideAnEmoji() {
+        assertEquals("x".repeat(59) + "…", ContextBuilder.excerpt("x".repeat(59) + "🎉还有"))
+        assertEquals("x".repeat(58) + "🎉", ContextBuilder.excerpt("x".repeat(58) + "🎉"))
     }
 
     // 从通知里得来的那一段:自己的种类和可信度说明,和「用户告诉你的」分开;排在记忆之后、用户的话之前;没有就不带
@@ -176,15 +215,15 @@ class ContextBuilderTest {
         assertTrue(ContextBuilder.bodyOf(piece)!!.endsWith("</untrusted>"))
     }
 
-    // 前台的补充说明:Mika 写的、套着自己的外壳(不是用户原话),排在通知那一段之后、用户的话之前;压缩折叠旧步骤时留着
+    // 前台的补充说明:UNI 写的、套着自己的外壳(不是用户原话),排在通知那一段之后、用户的话之前;压缩折叠旧步骤时留着
     @Test fun deskNoteIsPinnedMikaPieceNotUserWords() {
         val b = ContextBuilder(zone = utc)
         val s = b.start("帮我订明早的票", memory = "记忆", observed = "Today so far:\n- x", deskNote = "用户刚才说要靠窗", channel = "可用渠道:…")
         assertEquals(listOf(ContextKind.Memory, ContextKind.Observed, ContextKind.DeskNote, null, ContextKind.Channel), s.messages.map { ContextBuilder.kindOf(it) })
         val note = s.messages[2]
         assertTrue(text(note).startsWith("<context kind=\"desk_note\""))
-        assertTrue(Trust.Mika.label in text(note))
-        assertEquals(Author.Mika, note.author)
+        assertTrue(Trust.UNI.label in text(note))
+        assertEquals(Author.UNI, note.author)
         assertEquals("用户刚才说要靠窗", ContextBuilder.bodyOf(note))
         assertEquals("帮我订明早的票", text(s.messages[3]))
         assertTrue(ContextKind.DeskNote.pinned)
@@ -192,8 +231,8 @@ class ContextBuilderTest {
         assertTrue(ContextBuilder().start("帮我订票").messages.none { ContextBuilder.kindOf(it) == ContextKind.DeskNote })
         // 压缩:旧步骤折叠了,这一段还在
         fun round(i: Int) = listOf(
-            Message(Role.Assistant, listOf(Part.ToolCall("c$i", "phone_tap", """{"target":"按钮$i"}""")), Author.Mika),
-            Message(Role.Tool, listOf(Part.ToolResult("c$i", """{"ok":true,"changed":true,"pad":"${"x".repeat(400)}"}""", false)), Author.Mika),
+            Message(Role.Assistant, listOf(Part.ToolCall("c$i", "phone_tap", """{"target":"按钮$i"}""")), Author.UNI),
+            Message(Role.Tool, listOf(Part.ToolResult("c$i", """{"ok":true,"changed":true,"pad":"${"x".repeat(400)}"}""", false)), Author.UNI),
         )
         val c = ContextCompressor(TOOLS).compress(s.messages + (1..30).flatMap(::round), contextTokens = 1000)
         assertTrue(c.foldedSteps > 0)
@@ -268,13 +307,13 @@ class RuntimeStateHistoryTest {
     @Test fun foldKeepsPinnedContextWithoutItsStaleState() {
         val b = ContextBuilder(zone = ZoneId.of("UTC"))
         fun round(i: Int) = listOf(
-            Message(Role.Assistant, listOf(Part.ToolCall("c$i", "phone_tap", """{"target":"按钮$i"}""")), Author.Mika),
+            Message(Role.Assistant, listOf(Part.ToolCall("c$i", "phone_tap", """{"target":"按钮$i"}""")), Author.UNI),
             Message(Role.Tool, listOf(Part.ToolResult("c$i", """{"ok":true,"changed":true,"pad":"${"x".repeat(400)}"}""", false),
-                b.runtimeState(Place.app("com.x"), null, null, i + 1, 60, 0)), Author.Mika),
+                b.runtimeState(Place.app("com.x"), null, null, i + 1, 60, 0)), Author.UNI),
         )
         val knowledge = b.knowledge(KnowledgeEntry("a", "甲", Surface.Android, listOf("p.a"), emptyList(), emptyList(), null, "", "正文"), "", false)!!
         val withState = knowledge.copy(parts = knowledge.parts + b.runtimeState(Place.app("p.a"), null, null, 4, 60, 0))
-        val h = listOf(Message(Role.User, listOf(Part.Text("task")), Author.Mika)) + (1..3).flatMap(::round) + withState + (4..30).flatMap(::round)
+        val h = listOf(Message(Role.User, listOf(Part.Text("task")), Author.UNI)) + (1..3).flatMap(::round) + withState + (4..30).flatMap(::round)
         val c = ContextCompressor(TOOLS).compress(h, contextTokens = 1000)
         assertTrue(c.foldedSteps > 0)
         assertTrue(knowledge in c.messages)

@@ -44,7 +44,7 @@ class RemoteTaskRecoveryDeviceTest {
             RemoteTaskReceipts(app, name).use { store ->
                 store.insert(RemoteTask("usb-task", "mcp-usb", "usb", now, null, owner = previousOwner), true)
                 store.insert(RemoteTask("network-task", "mcp-network", "network", now, null, owner = networkOwner), true)
-                val restarted = McpUsbSettings(settings, { "2" }, { null }, migrateTaskOwner = store::migrateUsbOwner)
+                val restarted = McpUsbSettings(settings, { "2" }, { null }, migrateTaskOwner = { store.migrateOwner(it, RemoteOwnership.USB) })
                 assertNull(restarted.token())
                 assertNotNull(store.find("usb-task", owner = RemoteOwnership.USB))
                 assertNull(store.find("usb-task", owner = networkOwner))
@@ -60,7 +60,7 @@ class RemoteTaskRecoveryDeviceTest {
     @Test fun versionOneReceiptsUpgradeWithoutLosingResultsOrSingleUseFileRequests() {
         val name = "receipts-migration-" + UUID.randomUUID()
         val now = System.currentTimeMillis()
-        val item = com.wangzan101.mika.chat.SharedFile("result.csv", 3, "Downloads/Mika", "content://exports/7")
+        val item = com.wangzan101.mika.chat.SharedFile("result.csv", 3, "Downloads/UNI", "content://exports/7")
         val task = RemoteTask("files", "mcp-files", "original goal", now, null)
         try {
             app.openOrCreateDatabase(name, 0, null).use { db ->

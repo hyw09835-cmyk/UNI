@@ -23,7 +23,7 @@ import com.wangzan101.mika.core.tool.str
 import kotlinx.serialization.json.put
 
 /**
- * 用户在任务里要求时,写下一份新的个人技能或改写一份已有的个人技能(只动 Mika 自己的技能目录,不动屏幕和外部世界)。
+ * 用户在任务里要求时,写下一份新的个人技能或改写一份已有的个人技能(只动 UNI 自己的技能目录,不动屏幕和外部世界)。
  * 格式、大小、敏感内容和自学草稿过同一道校验([SkillDrafter.validate]);引文要出自用户本次说的话,屏幕和网页上的字不能让它写。
  * 存下即进试用(和收下的草稿一样),在「记忆与技能」里标明是用户要求写下的;内置技能的名字不能用,
  * 改已有的一份要带上读它时拿到的版本号(和收下更新草稿时核对原文指纹同一个道理)。删除和改名留在设置里由用户做。
@@ -67,6 +67,9 @@ internal object SkillSave : AgentTool {
         if (store.pending().any { it.name == name }) return fail("draft_pending", Feedback.format("skill.draft_pending", "name" to name))
 
         val existing = store.get(name)
+        // 导入的别家技能原样保存:不在它上面改写,学到的另起一份
+        if (existing?.standardImport == true) return fail("imported_skill",
+            "'$name' is a skill the user imported from elsewhere and is kept as published; save what you learned as a new skill with another name.")
         if (existing != null) {
             val current = PersonalSkills.version(existing.markdown)
             if (version == null) return fail("exists", Feedback.format("skill.exists", "name" to name))

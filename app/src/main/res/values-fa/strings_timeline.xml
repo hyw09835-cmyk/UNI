@@ -63,7 +63,6 @@
         <item quantity="other">%1$d مرحله</item>
     </plurals>
     <string name="timeline_criteria">معیار اتمام</string>
-    <string name="timeline_outcome">نتیجه</string>
     <string name="timeline_check">بررسی</string>
     <string name="timeline_duration">زمان صرف‌شده</string>
     <string name="timeline_more">جزئیات بیشتر</string>
@@ -85,13 +84,14 @@
         <item quantity="other">%1$d بار مشاهده شد</item>
     </plurals>
     <string name="effect_small_change">اندکی تغییر کرد</string>
-    <string name="timeline_hide_screen">پنهان کردن صفحه</string>
-    <string name="timeline_show_screen">مشاهدهٔ صفحه در آن زمان</string>
     <string name="timeline_step_screen">صفحه در مرحلهٔ %1$d</string>
     <string name="timeline_export">دریافت خروجی سوابق مصرف</string>
     <string name="timeline_export_hint">مصرف توکن هر پاسخ مدل و رویدادهای خلاصه‌سازی زمینه را به‌صورت JSONL ذخیره کنید.</string>
     <string name="timeline_exported">سوابق مصرف ذخیره شد</string>
     <string name="timeline_export_failed">دریافت خروجی سوابق مصرف ممکن نشد. بررسی کنید سابقه در دسترس باشد و بتوان در مقصد نوشت.</string>
+    <string name="timeline_export_run">صدور گزارش این اجرا</string>
+    <string name="timeline_export_run_hint">مراحل این اجرا (با پنهان‌سازی داده‌های حساس)، هشدارهای اخیر UNI و گزارش‌های خرابی را در یک فایل zip بسته‌بندی و هم‌رسانی کنید. نماگرفت‌ها شامل نمی‌شوند.</string>
+    <string name="timeline_export_run_failed">صدور گزارش این اجرا ممکن نشد. شاید گزارش پاک شده باشد.</string>
     <string name="timeline_running">در حال اجرا</string>
     <string name="timeline_step_limit">مراحل</string>
     <string name="timeline_step_limit_value">%1$d / %2$d</string>

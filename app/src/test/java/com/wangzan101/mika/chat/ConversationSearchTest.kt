@@ -59,7 +59,7 @@ class ConversationSearchTest {
         val store = ConversationStore(tmp.newFolder())
         val withFile = AttachmentLines.compose("看看这份合同", listOf("/workspace/inbox/合同.pdf" to "2 KB"))
         val onPage = AttachedPage.compose(AttachedPage.Page("https://example.com/a", "某页", "选中的那段"), "这页说的是什么")
-        val quoting = QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.Mika, "明天下午有雨"), "那后天呢")
+        val quoting = QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.UNI, "明天下午有雨"), "那后天呢")
         store.append("a", Turn(withFile, "好的", "succeeded", result = "done"))
         store.append("b", Turn(onPage, "讲的是天气", "succeeded"))
         store.append("c", Turn("查天气", "晴", "succeeded", steers = listOf(quoting)))
@@ -173,6 +173,19 @@ class ConversationSearchTest {
         store.append("a", Turn("买牛奶", "好的", "succeeded"))
         store.rename("a", "买牛奶")
         assertNull(hits(store, "牛奶").hits.single().snippet)
+    }
+
+    /** 标题是起好的或改过的、和第一句话不同时,第一句话照样当片段显示。 */
+    @Test fun snippetShowsTheFirstMessageWhenTheTitleDiffersFromIt() {
+        val store = ConversationStore(tmp.newFolder())
+        store.append("a", Turn("帮我规划京都旅行路线", "好的", "succeeded"))
+        store.setTitle("a", "京都旅行")
+        assertEquals("帮我规划京都旅行路线", hits(store, "京都").hits.single().snippet)
+
+        // 没起标题时侧栏标题是第一句话的第一行,仍然不重复
+        store.append("b", Turn("买牛奶\n顺便买鸡蛋", "好的", "succeeded"))
+        val shown = store.list().map { it.copy(title = ChatCopy.plainTitle(it.title)) }
+        assertNull(hits(store, "牛奶", shown).hits.single().snippet)
     }
 
     @Test fun snippetDoesNotSplitEmoji() {

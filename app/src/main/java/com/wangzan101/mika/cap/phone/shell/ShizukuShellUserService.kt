@@ -75,6 +75,9 @@ class ShizukuShellUserService : IMikaShell.Stub {
 
     override fun packageOfTask(taskId: Int): String? = delegate.packageOfTask(taskId)
 
+    override fun readClipText(): String? = delegate.readClipText()
+    override fun recordSystemAudio(seconds: Int, info: android.os.Bundle): android.os.ParcelFileDescriptor? = delegate.recordSystemAudio(seconds, info)
+
     override fun findTaskForPackage(packageName: String, userId: Int, displayId: Int): IntArray? =
         delegate.findTaskForPackage(packageName, userId, displayId)
 
@@ -94,6 +97,9 @@ class ShizukuShellUserService : IMikaShell.Stub {
         delegate.restoreClipText(original, ours)
 
     override fun identity(): IntArray = delegate.identity()
+
+    override fun startShellHelper(apkPath: String, packageName: String, appUid: Int, certPin: String, nonce: String): Boolean =
+        delegate.startShellHelper(apkPath, packageName, appUid, certPin, nonce)
 
     override fun releaseAll() = delegate.releaseAll()
 
@@ -128,8 +134,8 @@ class ShizukuShellUserService : IMikaShell.Stub {
     override fun injectStroke(displayId: Int, xs: IntArray, ys: IntArray, times: LongArray): Boolean =
         delegate.injectStroke(displayId, xs, ys, times)
 
-    override fun startSystemAction(displayId: Int, intent: Intent, asMika: PendingIntent?): Int =
-        delegate.startSystemAction(displayId, intent, asMika)
+    override fun startSystemAction(displayId: Int, intent: Intent, asUNI: PendingIntent?): Int =
+        delegate.startSystemAction(displayId, intent, asUNI)
 
     override fun runCommand(command: String): Bundle = delegate.runCommand(command)
 
@@ -161,6 +167,12 @@ class ShizukuShellUserService : IMikaShell.Stub {
 
     override fun visibleOnMainScreen(packageName: String, userId: Int): Boolean =
         delegate.visibleOnMainScreen(packageName, userId)
+
+    override fun audibleApps(displayId: Int, keys: Array<String>?): Array<String>? =
+        delegate.audibleApps(displayId, keys)
+
+    override fun silencePlayers(packageName: String, userId: Int): Boolean =
+        delegate.silencePlayers(packageName, userId)
 
     override fun finishDisplay(displayId: Int, keep: Array<String>?, close: Array<String>?): Bundle? =
         delegate.finishDisplay(displayId, keep, close)
@@ -212,6 +224,18 @@ class ShizukuShellUserService : IMikaShell.Stub {
 
     override fun resizeDisplay(displayId: Int, surface: Surface, width: Int, height: Int, dpi: Int): Boolean =
         delegate.resizeDisplay(displayId, surface, width, height, dpi)
+
+    override fun injectTouchEvent(
+        displayId: Int,
+        action: Int,
+        downTime: Long,
+        eventTime: Long,
+        pointerIds: IntArray?,
+        xs: FloatArray?,
+        ys: FloatArray?,
+    ): Boolean = delegate.injectTouchEvent(displayId, action, downTime, eventTime, pointerIds, xs, ys)
+
+    override fun keyInjectState(): Int = delegate.keyInjectState()
 
     override fun destroy() {
         runCatching { delegate.releaseAll() }

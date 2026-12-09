@@ -2,7 +2,7 @@ package com.wangzan101.mika.core.model.usage
 
 import com.wangzan101.mika.core.agent.ContextBuilder
 import com.wangzan101.mika.core.agent.ContextKind
-import com.wangzan101.mika.core.agent.TokenEstimate
+import com.wangzan101.mika.core.model.TokenEstimate
 import com.wangzan101.mika.core.frontdesk.DeskBackground
 import com.wangzan101.mika.core.frontdesk.LlmBrain
 import com.wangzan101.mika.core.model.Author
@@ -41,21 +41,23 @@ data class RequestComposition(
                     is Part.Text -> {
                         val size = TokenEstimate.of(part.text)
                         val kind = ContextBuilder.kindOf(part.text).takeIf {
-                            (message.role == Role.User && message.author == Author.Mika) ||
+                            (message.role == Role.User && message.author == Author.UNI) ||
                                 (it == ContextKind.RuntimeState && part === message.parts.last() && message.parts.size > 1)
                         }
                         when (kind) {
-                            ContextKind.Memory, ContextKind.AppKnowledge, ContextKind.SiteKnowledge, ContextKind.SkillsIndex, ContextKind.ScreenMap -> references += size
+                            ContextKind.Memory, ContextKind.AppKnowledge, ContextKind.SiteKnowledge, ContextKind.SkillsIndex, ContextKind.ScreenMap, ContextKind.MiniApps -> references += size
                             ContextKind.UserScreen -> toolsAndMedia += size
                             ContextKind.Notice, ContextKind.Channel, ContextKind.RuntimeState, ContextKind.Observed, ContextKind.DeskNote -> runtime += size
                             ContextKind.PriorTurns -> dialogue += size
                             null -> when {
                                 message.role == Role.System -> instructions += size
                                 message.role == Role.Tool -> toolsAndMedia += size
-                                message.role == Role.User && message.author == Author.Mika -> {
+                                message.role == Role.User && message.author == Author.UNI -> {
                                     when {
                                         part.text.startsWith(LlmBrain.BACKGROUND_PREFIX) -> {
-                                            val memoryAt = part.text.indexOf(DeskBackground.MEMORY_HEADING)
+                                            // 任务板之后的记忆、小应用两段都算参考资料
+                                            val memoryAt = listOf(DeskBackground.MEMORY_HEADING, DeskBackground.miniAppsHeading())
+                                                .map(part.text::indexOf).filter { it >= 0 }.minOrNull() ?: -1
                                             if (memoryAt >= 0) {
                                                 runtime += TokenEstimate.of(part.text.substring(0, memoryAt))
                                                 references += TokenEstimate.of(part.text.substring(memoryAt))

@@ -28,6 +28,7 @@ import com.wangzan101.mika.ui.components.IconTile
 import com.wangzan101.mika.ui.components.ListRow
 import com.wangzan101.mika.ui.components.MikaButton
 import com.wangzan101.mika.ui.components.MikaCard
+import com.wangzan101.mika.ui.components.PageIntro
 import com.wangzan101.mika.ui.components.TileTone
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaShapes
@@ -55,6 +56,12 @@ internal fun callSetupMissing(
             (!device.standbyNotificationsAllowed || device.batteryPolicy == CallBatteryPolicy.Restricted)
     }
 }
+
+/** 后台设置卡片脚注:非启动中且存在受阻原因时把它拼在锁屏说明前面。 */
+internal fun callBackgroundStandbyNote(state: CallRuntimeState, lockScreenNote: String): String = listOfNotNull(
+    state.backgroundStandbyBlockedReason?.takeIf { !state.backgroundStandbyStarting }?.display(),
+    lockScreenNote,
+).joinToString("\n")
 
 private fun CallSetupStep.icon() = when (this) {
     CallSetupStep.Voice -> MikaIcons.Mic
@@ -117,9 +124,8 @@ internal fun CallChecklistPage(
 ) {
     val checks = device.readiness
     Page(stringResource(R.string.calls_checklist_title), onBack) {
-        Text(stringResource(R.string.calls_checklist_lead), Modifier.padding(top = 4.dp, bottom = 12.dp),
-            style = MikaType.Body, color = MikaTheme.colors.ink2)
-        GroupCard(Modifier.testTag("call-checklist")) {
+        PageIntro(stringResource(R.string.calls_checklist_lead))
+        GroupCard(Modifier.testTag("call-checklist"), note = stringResource(R.string.calls_checklist_note)) {
             CallSetupStep.entries.forEachIndexed { index, step ->
                 val todo = step in missing
                 val subtitle = when (step) {
@@ -163,10 +169,10 @@ internal fun CallChecklistPage(
                 }
             }
         }
-        FooterNote(stringResource(R.string.calls_checklist_note), Modifier.padding(top = 6.dp))
         if (config.enabled) {
             GroupLabel(stringResource(R.string.calls_background_settings))
-            GroupCard {
+            val bgNote = callBackgroundStandbyNote(state, stringResource(R.string.calls_background_lock_screen_note))
+            GroupCard(note = bgNote) {
                 if (config.autoAnswer) CallBackgroundStandbyRow(config, state, canStartStandby, onStartStandby)
                 CallBatterySettingsRow(device, canConfigure)
                 if (checks.callNotificationsAllowed) ListRow(
@@ -174,13 +180,11 @@ internal fun CallChecklistPage(
                     onClick = device.callChannelAction.takeIf { canConfigure },
                 )
             }
-            if (!state.backgroundStandbyStarting) state.backgroundStandbyBlockedReason?.let { FooterNote(it) }
-            FooterNote(stringResource(R.string.calls_background_lock_screen_note))
         }
     }
 }
 
-/** ⑫: three cells, the lit one is what Mika is doing now, so a pause never looks like a hang. */
+/** ⑫: three cells, the lit one is what UNI is doing now, so a pause never looks like a hang. */
 @Composable
 internal fun CallVoiceStageRow(stage: CallVoiceStage, modifier: Modifier = Modifier) {
     val c = MikaTheme.colors

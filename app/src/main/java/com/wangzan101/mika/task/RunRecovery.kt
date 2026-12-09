@@ -1,5 +1,6 @@
 package com.wangzan101.mika.task
 
+import com.wangzan101.mika.core.model.takeWhole
 import com.wangzan101.mika.R
 import com.wangzan101.mika.i18n.tr
 import com.wangzan101.mika.chat.ConversationStore
@@ -78,9 +79,10 @@ class RunRecovery(
     private fun resultId(run: StoredRun) = run.deliveryId ?: "result:${run.id.value}"
         .takeIf { run.channelPeer != null && outbox.get(it)?.delivery is Delivery.Result }
 
-    private fun noticeIds(run: StoredRun) =
-        if (resultId(run) != null) listOf("uncertain:${resultId(run)}", "failed:${resultId(run)}")
-        else listOf("interrupted:${run.id.value}")
+    private fun noticeIds(run: StoredRun): List<String> {
+        val result = resultId(run)
+        return if (result != null) listOf(uncertainNotice(result), failedNotice(result)) else listOf(interruptedNotice(run.id.value))
+    }
 
     private fun told(run: StoredRun) = noticeIds(run).any { outbox.get(it) != null }
 
@@ -104,14 +106,16 @@ class RunRecovery(
             }
         } else {
             val said = run.userText ?: run.goal
-            val turnId = "interrupted:${run.id.value}"
+            val turnId = interruptedNotice(run.id.value)
             if (conversations.turns(run.threadId).none { it.runId == turnId }) {
                 val reason = tr(R.string.recover_interrupted_turn)
                 val summary = interruptedSummary(run, said)
-                conversations.append(run.threadId, Turn(said, listOfNotNull(reason, summary).joinToString("\n"), "failed", runId = turnId))
+                // 带上运行创建时的对话代次:对话删过(代次已加一)的,这次补写不把它写回来
+                conversations.append(run.threadId, Turn(said, listOfNotNull(reason, summary).joinToString("\n"), "failed", runId = turnId),
+                    runEpoch = run.epoch)
             }
             outbox.deliver(channel, peer, Delivery.Notice(turnId, run.threadId,
-                tr(R.string.recover_interrupted, said.take(40))))
+                tr(R.string.recover_interrupted, said.takeWhole(40))))
         }
     }
 
@@ -127,7 +131,7 @@ class RunRecovery(
         }
         if (!StopSummary.worthSaying(events, null)) return null
         val text = StopSummary.plain(said, events, null, label, appLabel, language = languageTag())
-        return text.take(RECOVERY_SUMMARY_CHARS) + if (text.length > RECOVERY_SUMMARY_CHARS) "…" else ""
+        return text.takeWhole(RECOVERY_SUMMARY_CHARS) + if (text.length > RECOVERY_SUMMARY_CHARS) "…" else ""
     }
 
     private fun finish(run: StoredRun, reply: String) {
@@ -137,7 +141,24 @@ class RunRecovery(
         }
     }
 
-    private companion object {
-        const val RECOVERY_SUMMARY_CHARS = 2_400
+    companion object {
+        private const val RECOVERY_SUMMARY_CHARS = 2_400
+
+        internal fun uncertainNotice(resultId: String) = "uncertain:$resultId"
+        internal fun failedNotice(resultId: String) = "failed:$resultId"
+        internal fun interruptedNotice(runId: String) = "interrupted:$runId"
+
+        /** [run] 善后时可能要查的送达记录：结果本身（两种编号）和三种提示。 */
+        internal fun receiptsOf(run: StoredRun): Set<String> {
+            val result = run.deliveryId ?: "result:${run.id.value}"
+            return setOf(result, "result:${run.id.value}", uncertainNotice(result), failedNotice(result), interruptedNotice(run.id.value))
+        }
+
+        /**
+         * 送达账本只留最近的有结果的记录；还没了结（不是 [RunPhase.Ended]）的运行善后时要查的记录不能跟着被裁掉，
+         * 否则下一次善后以为还没告知过，把结果不明的结果再发一遍。账本裁剪时留着这些。
+         */
+        fun receiptsToKeep(runs: List<StoredRun>): Set<String> =
+            runs.filter { it.phase != RunPhase.Ended }.flatMapTo(mutableSetOf()) { receiptsOf(it) }
     }
 }

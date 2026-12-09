@@ -3,6 +3,7 @@ package com.wangzan101.mika.core.mcp
 import com.wangzan101.mika.core.calls.PhoneCallPort
 import com.wangzan101.mika.core.calls.PhoneCallTask
 import com.wangzan101.mika.core.device.CredentialKind
+import com.wangzan101.mika.core.device.CredentialProbe
 import com.wangzan101.mika.core.device.DeviceAccess
 import com.wangzan101.mika.core.device.DeviceAccessPort
 import com.wangzan101.mika.core.device.DeviceAccessStore
@@ -23,7 +24,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.net.InetAddress
 
-/** 暂停 Mika 时电脑那边:会动手机的工具都回同一句 UNAVAILABLE,读状态、挂断照常。 */
+/** 暂停 UNI 时电脑那边:会动手机的工具都回同一句 UNAVAILABLE,读状态、挂断照常。 */
 class McpPauseTest {
     private var paused = true
     private val writes = mutableListOf<String>()
@@ -48,7 +49,7 @@ class McpPauseTest {
         override suspend fun state() = DeviceState(true, false, false, false, true, true)
         override suspend fun wake(): Boolean { writes += "wake"; return true }
         override suspend fun dismiss(): Boolean { writes += "dismiss"; return true }
-        override suspend fun credentialReady(kind: CredentialKind) = false
+        override suspend fun probeCredential(kind: CredentialKind) = CredentialProbe(false)
         override suspend fun enter(credential: DeviceCredential): Boolean { writes += "enter"; return false }
     }
     private val endpoints = RemoteEndpoints(

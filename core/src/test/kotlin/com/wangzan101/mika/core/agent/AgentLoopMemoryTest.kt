@@ -80,7 +80,7 @@ class AgentLoopMemoryTest {
         assertEquals(listOf(ids), events.filterIsInstance<RunEvent.MemoryUsed>().map { it.ids })
     }
 
-    // 用户让记住一件事,意图判断却会把这句话当成讨论:写记忆只动 Mika 自己的记忆,不经过那个判断,照常执行、存得下来
+    // 用户让记住一件事,意图判断却会把这句话当成讨论:写记忆只动 UNI 自己的记忆,不经过那个判断,照常执行、存得下来
     @Test fun savingAMemoryIsNotStrippedAsDiscussion() {
         val s = store()
         val said = UserUtterances()
@@ -96,6 +96,33 @@ class AgentLoopMemoryTest {
         assertTrue("存下来了", "用户希望回答简短" in s.items.value.map { it.content })
         val result = model.requests[1].last { it.role == Role.Tool }.parts.filterIsInstance<Part.ToolResult>().single().content
         assertTrue(result, "\"ok\":true" in result)
+    }
+
+    // 改动成了(这里是存了记忆)之后拿 end_not_done 当收尾:先提醒一次 end_not_done 是没办成,办成了就用文字回答;不只小应用,结果自己说明改动成了的调用都这样
+    @Test fun endNotDoneRightAfterAChangeIsQuestionedOnce() {
+        val s = store()
+        val save = ModelReply(listOf(Part.ToolCall("c1", "memory_save",
+            """{"kind":"preference","content":"用户希望回答简短","quote":"回答简短一点"}""")), StopReason.ToolUse, null)
+        val end1 = ModelReply(listOf(Part.ToolCall("c2", "end_not_done", """{"message":"已记下,任务完成"}""")), StopReason.ToolUse, null)
+        val model = FakeModel(save, end1, com.wangzan101.mika.core.testing.answerReply("记下了"))
+        val end = runBlocking {
+            AgentLoop(model, toolDispatcher(FakeScreen(), memory = s, utterances = UserUtterances()), "B", memory = s).run("以后回答简短一点,记住")
+        }
+        assertTrue(end.toString(), end is com.wangzan101.mika.core.agent.TaskState.Succeeded)
+        val notice = com.wangzan101.mika.core.prompt.Feedback["loop.end_not_done_after_change"]
+        assertTrue(model.requests[2].flatMap { it.parts }.filterIsInstance<Part.Text>().any { notice in it.text })
+    }
+
+    // 屏幕上的点按成功只说明点下去了,不说明事办成了:之后调 end_not_done 照旧当场结束
+    @Test fun endNotDoneAfterAScreenTapEndsAtOnce() {
+        val tap = ModelReply(listOf(Part.ToolCall("c1", "phone_tap", """{"x":500,"y":500}""")), StopReason.ToolUse, null)
+        val end1 = ModelReply(listOf(Part.ToolCall("c2", "end_not_done", """{"message":"没有这个设置"}""")), StopReason.ToolUse, null)
+        val model = FakeModel(tap, end1)
+        val end = runBlocking { AgentLoop(model, toolDispatcher(FakeScreen()), "B").run("打开那个设置") }
+        val tapped = model.requests[1].last { it.role == Role.Tool }.parts.filterIsInstance<Part.ToolResult>().single().content
+        assertTrue(tapped, "\"ok\":true" in tapped)
+        assertTrue(end.toString(), end is com.wangzan101.mika.core.agent.TaskState.Failed)
+        assertEquals(2, model.requests.size)
     }
 
     // 改、删记忆也不经过意图判断(先查到那一条,再按用户这一轮的话删掉):真机上正常的修改请求会被它判成讨论
@@ -181,7 +208,7 @@ class AgentLoopMemoryTest {
         assertEquals(before, s.items.value.size)
     }
 
-    // 开着「让 Mika 自己归纳着记」、用户又让它记:一口气十条归纳的都存上,任务正常结束
+    // 开着「让 UNI 自己归纳着记」、用户又让它记:一口气十条归纳的都存上,任务正常结束
     @Test fun aBatchOfOwnConclusionsIsSavedWhenAllowed() {
         val s = memStore(inferenceAllowed = { true })
         val calls = (1..10).map { i ->
@@ -198,7 +225,7 @@ class AgentLoopMemoryTest {
         assertTrue(s.items.value.all { it.source.type == com.wangzan101.mika.core.learn.memory.MemoryContext.INFERRED })
     }
 
-    // 查到一条 Mika 自己归纳的记忆,接着照常回答:这条进了证据账本(工具查到的事实),任务正常结束
+    // 查到一条 UNI 自己归纳的记忆,接着照常回答:这条进了证据账本(工具查到的事实),任务正常结束
     @Test fun aRunThatFindsAnInferredMemoryFinishesNormally() {
         val s = memStore()
         s.add(MemoryKind.fact, "用户常点张江路那家外卖", listOf("外卖"),
@@ -323,7 +350,7 @@ class AgentLoopMemoryTest {
         return said.all
     }
 
-    // 引了 Mika 的回答:引的那段是 Mika 说的,记忆的引文不认,只收用户打的字
+    // 引了 UNI 的回答:引的那段是 UNI 说的,记忆的引文不认,只收用户打的字
     @Test fun quotedReplyIsNotTheUserWords() {
         val s = store()
         val said = UserUtterances()
@@ -332,7 +359,7 @@ class AgentLoopMemoryTest {
         val model = FakeModel(save, finishReply)
         runBlocking {
             AgentLoop(model, toolDispatcher(FakeScreen(), memory = s, utterances = said), "B", memory = s)
-                .run(QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.Mika, MIKA_ADDRESS), "这个地址对不对"))
+                .run(QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.UNI, MIKA_ADDRESS), "这个地址对不对"))
         }
         val result = model.requests[1].last { it.role == Role.Tool }.parts.filterIsInstance<Part.ToolResult>().single().content
         assertTrue(result, "quote_not_from_user" in result)
@@ -365,17 +392,17 @@ class AgentLoopMemoryTest {
         assertEquals(listOf("总结一下"), said.all)
     }
 
-    // 插话引了 Mika 的回答:只收插话里打的字
+    // 插话引了 UNI 的回答:只收插话里打的字
     @Test fun quotedSteerAddsOnlyTheTypedWords() = runBlocking {
         val s = store()
         val said = UserUtterances()
-        val inbox = RunInbox().apply { send(RunInput.Steer("m1", QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.Mika, MIKA_ADDRESS), "换成这个"))) }
+        val inbox = RunInbox().apply { send(RunInput.Steer("m1", QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.UNI, MIKA_ADDRESS), "换成这个"))) }
         AgentLoop(FakeModel(finishReply), toolDispatcher(FakeScreen(), memory = s, utterances = said), "B", memory = s)
             .run(RunSpec(RunId("r1"), "帮我下单", "thread-1"), inbox)
         assertEquals(listOf("帮我下单", "换成这个"), said.all)
     }
 
-    // 回答追问时引了 Mika 的回答:也只收打的字
+    // 回答追问时引了 UNI 的回答:也只收打的字
     @Test fun quotedAnswerAddsOnlyTheTypedWords() = runBlocking {
         val s = store()
         val said = UserUtterances()
@@ -383,7 +410,7 @@ class AgentLoopMemoryTest {
         val loop = AgentLoop(FakeModel(ask, finishReply, finishReply), toolDispatcher(FakeScreen(), memory = s, utterances = said), "B", memory = s)
         val run = async { loop.run("帮我下单") }
         withTimeout(5_000) { loop.state.first { it is TaskState.WaitingInput } }
-        assertTrue(loop.answerInput(QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.Mika, MIKA_ADDRESS), "就这个")))
+        assertTrue(loop.answerInput(QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.UNI, MIKA_ADDRESS), "就这个")))
         run.await()
         assertEquals(listOf("帮我下单", "就这个"), said.all)
     }
@@ -470,7 +497,7 @@ class AgentLoopMemoryTest {
     }
 
     private companion object {
-        /** 用户引的 Mika 之前的一句回答。 */
+        /** 用户引的 UNI 之前的一句回答。 */
         const val MIKA_ADDRESS = "你常用的收货地址是幸福路 8 号"
     }
 
@@ -536,11 +563,11 @@ class AgentLoopMemoryTest {
 
 class MemoryBlockCompressionTest {
     @Test fun memoryBlockSurvivesAggressiveCompression() {
-        val block = Message(Role.User, listOf(Part.Text("Memories about the user (things the user told you; may be out of date; when they conflict with what the user says now, follow what they say now):\n1. 用户点外卖不要香菜")), Author.Mika)
-        val history = mutableListOf(block, Message(Role.User, listOf(Part.Text("帮我点个外卖")), Author.Mika))
+        val block = Message(Role.User, listOf(Part.Text("Memories about the user (things the user told you; may be out of date; when they conflict with what the user says now, follow what they say now):\n1. 用户点外卖不要香菜")), Author.UNI)
+        val history = mutableListOf(block, Message(Role.User, listOf(Part.Text("帮我点个外卖")), Author.UNI))
         repeat(30) { i ->
-            history += Message(Role.Assistant, listOf(Part.ToolCall("c$i", "phone_observe", "{}")), Author.Mika)
-            history += Message(Role.Tool, listOf(Part.ToolResult("c$i", "{\"ok\":true,\"x\":\"" + "很".repeat(500) + "\"}", false)), Author.Mika)
+            history += Message(Role.Assistant, listOf(Part.ToolCall("c$i", "phone_observe", "{}")), Author.UNI)
+            history += Message(Role.Tool, listOf(Part.ToolResult("c$i", "{\"ok\":true,\"x\":\"" + "很".repeat(500) + "\"}", false)), Author.UNI)
         }
         val out = ContextCompressor(TOOLS).compress(history, contextTokens = 2_000, aggressive = true)
         assertTrue(out.foldedSteps > 0)

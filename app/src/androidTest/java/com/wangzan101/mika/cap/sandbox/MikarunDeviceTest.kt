@@ -19,11 +19,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * 启动器 mikarun 的真机用例:退出码、超时、断网、清场(脱离父进程的后代、Mika 被杀)。
+ * 启动器 mikarun 的真机用例:退出码、超时、断网、清场(脱离父进程的后代、UNI 被杀)。
  * 根文件系统与 SandboxSmokeTest 共用。
  */
 @RunWith(AndroidJUnit4::class)
-class MikarunDeviceTest {
+class UNIrunDeviceTest {
 
     @Test
     fun exitCodePassesThrough() {
@@ -68,7 +68,7 @@ class MikarunDeviceTest {
     }
 
     @Test
-    fun kill9MikarunLeavesNoSleep() {
+    fun kill9UNIrunLeavesNoSleep() {
         val marker = "1003"
         val script = "setsid sleep $marker & sleep $marker"
         val p = start(launcher("--timeout", "600") + proot("/bin/sh", "-c", script))
@@ -215,7 +215,7 @@ class MikarunDeviceTest {
     private fun shQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     companion object {
-        private const val TAG = "MikarunDeviceTest"
+        private const val TAG = "UNIrunDeviceTest"
         /** 按 IP 直连(沙箱里不依赖 DNS)的公共 HTTP 端点,各地网络通的不一样,挑第一个答得上的。 */
         private val HTTP_PROBES = listOf("1.1.1.1", "223.5.5.5", "1.0.0.1")
 

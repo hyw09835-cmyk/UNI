@@ -106,15 +106,22 @@ internal fun Composer(
     onRemove: (String) -> Unit = {},
     onDismissRejected: () -> Unit = {},
     /** 输入框上方的本对话主模型入口。 */
-    mainModel: MainModelUi = MainModelUi(),
-    onMainModel: () -> Unit = {},
     /** 要随下一句话发出去的引用;有时输入框上方一张小条,× 去掉。 */
     quote: QuoteMessage.Quote? = null,
     onRemoveQuote: () -> Unit = {},
+    /** Active in-place message edit session, if any. */
+    editing: EditingMessage? = null,
+    onCancelEdit: () -> Unit = {},
+    /** 这个对话单独选了模型时「＋」旁的小标签;用默认模型时不显示。 */
+    mainModel: MainModelUi = MainModelUi(),
+    onMainModel: () -> Unit = {},
+    onResetMainModel: () -> Unit = {},
     editRequest: Int = 0,
     /** 输入栏后面那层内容的画面;为 null 时输入栏不做模糊、用不透明底。 */
     backdrop: GlassBackdrop? = null,
     reduceMotion: Boolean = false,
+    /** 输入框聚焦状态变化:空对话的星云和示例跟它同步进退,不等收键盘的动画放完。 */
+    onFieldFocusChanged: (Boolean) -> Unit = {},
     /** 按住说话从这里开会话;null 时输入框只能打字。 */
     voice: VoiceSource? = null,
     /** 说完的字;调用方把它接在已有的字后面,不自动发送。 */
@@ -138,6 +145,8 @@ internal fun Composer(
     onStopTask: (String) -> Unit = {},
     /** 进度条里一件的「查看详细过程」。 */
     onTaskDetail: (String) -> Unit = {},
+    /** 进度条里等手机座位的那一行:跳到占着手机的对话。 */
+    onTaskJump: (String) -> Unit = {},
 ) {
     val c = MikaTheme.colors
     var fieldFocused by remember { mutableStateOf(false) }
@@ -146,7 +155,7 @@ internal fun Composer(
     val busy = mode == ComposerMode.Busy
     val context = LocalContext.current
     // 附件功能开着就保留「＋」;此刻不能加时只提示,不展开面板
-    val showAttach = onPlus != null || attachBlocked
+    val showAttach = (onPlus != null || attachBlocked) && editing == null
     val density = LocalDensity.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -185,13 +194,13 @@ internal fun Composer(
             .padding(start = ComposerInset, end = ComposerInset, top = 10.dp, bottom = 6.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            DeskTray(deskTasks, reduceMotion, backdrop, onStopTask, onTaskDetail)
+            DeskTray(deskTasks, reduceMotion, backdrop, onStopTask, onTaskDetail, onTaskJump)
             FollowUpTray(
                 queued, active = mode != ComposerMode.Idle,
                 onEdit = onEditQueued, onCancel = onCancelQueued, onStartNow = onStartQueued, onActions = onQueueActions,
             )
+            editing?.let { EditMessageBanner(it, onCancelEdit, Modifier.padding(bottom = 6.dp)) }
             quote?.let { QuoteChip(it, onRemoveQuote, Modifier.padding(bottom = 6.dp)) }
-            MainModelChip(mainModel, busy = busy || working, onClick = onMainModel, modifier = Modifier.padding(bottom = 6.dp))
             if (attachments.isNotEmpty()) PendingTray(attachments, onRemove, Modifier.padding(bottom = 2.dp))
             if (importing || rejected.isNotEmpty() || overLimit > 0) {
                 Column(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -228,7 +237,8 @@ internal fun Composer(
             Box(Modifier.fillMaxWidth()) {
             // 实底卡片:半透明玻璃在两行身后衬的底不一致会显出两个色,输入栏不走高斯模糊
             GlassBar(Modifier.fillMaxWidth().keepsKeyboard()) {
-                val canSend = AttachTray.canSend(text, attachments, importing)
+                val canSend = if (editing != null) EditableMessageParts.canSave(editing.originalGoal, text)
+                else AttachTray.canSend(text, attachments, importing)
                 // 两行:第一行纯输入,第二行按钮;字再多按钮排布也不动
                 Column(Modifier.weight(1f)) {
                     // start 14dp:文字左缘对齐＋图标可视左缘(40dp 按钮内 20dp 图标居中,字形自身再内缩约 4dp)
@@ -243,13 +253,15 @@ internal fun Composer(
                             { v -> fieldValue = v; if (v.text != text) onText(v.text) },
                             Modifier.fillMaxWidth().testTag("composer-field").focusRequester(field)
                                 .alpha(if (converting) 0f else 1f)
-                                .onFocusChanged { fieldFocused = it.isFocused },
+                                .onFocusChanged { fieldFocused = it.isFocused; onFieldFocusChanged(it.isFocused) },
                             textStyle = MikaType.Body.copy(color = c.ink, textDirection = TextDirection.Content),
                             cursorBrush = SolidColor(c.accent),
                             maxLines = 5,
                             keyboardOptions = if (sendFromIme) KeyboardOptions(imeAction = ImeAction.Send) else KeyboardOptions.Default,
                             keyboardActions = if (sendFromIme) KeyboardActions(onSend = {
-                                if (AttachTray.canSend(text, attachments, importing)) onSend()
+                                val ready = if (editing != null) EditableMessageParts.canSave(editing.originalGoal, text)
+                                else AttachTray.canSend(text, attachments, importing)
+                                if (ready) onSend()
                             }) else KeyboardActions.Default,
                         )
                         // 服务商松开后在转:输入框里转圈,转好的字填进来
@@ -274,6 +286,7 @@ internal fun Composer(
                                 Icon(MikaIcons.Plus, label, Modifier.size(20.dp), tint = c.ink)
                             }
                         }
+                        MainModelChip(mainModel, onClick = onMainModel, onReset = onResetMainModel, Modifier.padding(start = 2.dp))
                         Spacer(Modifier.weight(1f))
                         // 话筒常驻:按住才听,点一下提示按住(引擎不可用则直接弹说明页);键盘出来以后长按输入框留给系统选字
                         if (vh != null) {

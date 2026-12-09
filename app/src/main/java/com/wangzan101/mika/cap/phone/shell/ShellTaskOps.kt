@@ -133,7 +133,8 @@ internal fun ShellService.closeOut(displayId: Int, sorting: Sorting, settled: Se
     // 取消隐藏没做成的:留在主屏但最近任务里看不见,下次打开同一份时 resumeKept 挪回来补上取消隐藏
     val hidden = moved.count { it.task.id in sorting.hidden }
     if (hidden > 0) notes += "$hidden ${AppsAfterTask.NOTE_LEFT_HIDDEN}"
-    synchronized(kept) { moved.forEach { kept[it.task.id] = it.key } }
+    val keptAt = SystemClock.elapsedRealtime()
+    synchronized(kept) { moved.forEach { kept[it.task.id] = KeptTask(it.key, keptAt) } }
     releaseDisplay(displayId)
     return Bundle().apply {
         putStringArray(AppsAfterTask.KEY_KEPT, moved.map { it.key }.toTypedArray())
@@ -142,12 +143,12 @@ internal fun ShellService.closeOut(displayId: Int, sorting: Sorting, settled: Se
     }
 }
 
-/** 不留的任务挪回 Mika 的屏 [displayId],随屏关掉;挪不回就直接关。 */
+/** 不留的任务挪回 UNI 的屏 [displayId],随屏关掉;挪不回就直接关。 */
 internal fun ShellService.sendBackToClose(taskId: Int, displayId: Int) {
     if (!moveRoot(taskId, displayId)) removeTask(taskId)
 }
 
-/** 任务的一行给 [AppsAfterTask.decide]:键、是不是普通 App 的页面、是不是 Mika 自己的、此刻出不出声。 */
+/** 任务的一行给 [AppsAfterTask.decide]:键、是不是普通 App 的页面、是不是 UNI 自己的、此刻出不出声。 */
 internal fun ShellService.afterTaskRow(t: Any, playing: Map<Int, Set<String>>?): AppsAfterTask.Task {
     val user = runCatching { TASK_INFO.getField("userId").getInt(t) }.getOrDefault(myUser)
     val pkgs = packagesOf(t).distinct()
@@ -173,7 +174,7 @@ internal fun ShellService.playingIn(task: Any, playing: Map<Int, Set<String>>?):
 /**
  * 此刻正在播放的 uid → 这个 uid 的包。先问音频服务(AudioManager.getActivePlaybackConfigurations,
  * 带 MODIFY_AUDIO_ROUTING 时才给出 uid);拿到的 uid 被隐去时改读 `dumpsys audio`。只认播放器状态为 started 的
- * (被 Mika 静音的照样算在播:静音只是没声,还原就响)。都读不到为 null。
+ * (被 UNI 静音的照样算在播:静音只是没声,还原就响)。都读不到为 null。
  */
 internal fun ShellService.playingUids(): Map<Int, Set<String>>? {
     val uids = runCatching {
@@ -192,7 +193,7 @@ internal fun ShellService.playingUids(): Map<Int, Set<String>>? {
 }
 
 /**
- * 把 Mika 屏上的任务 [row] 挪到主屏最后面。移动成功后 reorder/取消隐藏没做成也不删任务:还看得见的交给 [settleBehind] 等过渡、
+ * 把 UNI 屏上的任务 [row] 挪到主屏最后面。移动成功后 reorder/取消隐藏没做成也不删任务:还看得见的交给 [settleBehind] 等过渡、
  * 再排到后面;一直藏着的返回 [Behind.HIDDEN],结果里写明,下次 [resumeKept] 挪回来时取消隐藏。
  */
 internal fun ShellService.keepBehind(row: Any): Behind {
@@ -299,23 +300,31 @@ internal fun ShellService.wctCall(wct: Any, method: String, token: Any, flag: Bo
     WCT.getMethod(method, Class.forName("android.window.WindowContainerToken"), Boolean::class.javaPrimitiveType).invoke(wct, token, flag)
 }
 
-/** 主屏上(没在用户眼前)的、上次任务留下的这份 App 的任务。 */
+/** 主屏上(没在用户眼前)的、上次任务留下的这份 App 的任务。用户之后自己用过的不算,也不再记着。 */
 internal fun ShellService.keptOnMain(packageName: String, userId: Int): List<Any> {
-    val ids = synchronized(kept) { kept.keys.toSet() }
-    if (ids.isEmpty()) return emptyList()
+    if (synchronized(kept) { kept.isEmpty() }) return emptyList()
     val idField = TASK_INFO.getField("taskId")
     val displayField = TASK_INFO.getField("displayId")
     val visibleField = runCatching { TASK_INFO.getField("isVisible") }.getOrNull()
+    val activeField = runCatching { TASK_INFO.getField("lastActiveTime") }.getOrNull()
     val all = allTasks()
-    // 已经不在的任务不再记着
-    synchronized(kept) { kept.keys.retainAll(all.map { idField.getInt(it) }.toSet()) }
+    val ids = synchronized(kept) {
+        // 已经不在的任务、用户自己拉到过前台的任务不再记着
+        val alive = all.associateBy { idField.getInt(it) }
+        kept.entries.removeAll { (id, k) ->
+            val t = alive[id] ?: return@removeAll true
+            k.userTookOver(runCatching { activeField?.getLong(t) }.getOrNull())
+                .also { if (it) Log.i(TAG, "kept task $id was used by the user since; leaving it alone") }
+        }
+        kept.keys.toSet()
+    }
     return all.filter { t ->
         idField.getInt(t) in ids && displayField.getInt(t) == Display.DEFAULT_DISPLAY && isCopy(t, packageName, userId) &&
             visibleField?.getBoolean(t) != true
     }
 }
 
-/** 把留在主屏后面的那个任务挪回 Mika 的屏;没有、或挪不了返回 false(调用方照常启动)。 */
+/** 把留在主屏后面的那个任务挪回 UNI 的屏;没有、或挪不了返回 false(调用方照常启动)。 */
 internal fun ShellService.resumeKept(displayId: Int, packageName: String, userId: Int): Boolean {
     val row = runCatching { keptOnMain(packageName, userId).firstOrNull() }.getOrNull() ?: return false
     val id = TASK_INFO.getField("taskId").getInt(row)
@@ -329,7 +338,7 @@ internal fun ShellService.resumeKept(displayId: Int, packageName: String, userId
     return true
 }
 
-/** 冷启动前关掉上次任务留在主屏后面的那份(Mika 自己留下的,不是用户的状态)。 */
+/** 冷启动前关掉上次任务留在主屏后面的那份(UNI 自己留下的,不是用户的状态)。 */
 internal fun ShellService.dropKept(packageName: String, userId: Int) {
     keptOnMain(packageName, userId).forEach { t ->
         val id = TASK_INFO.getField("taskId").getInt(t)

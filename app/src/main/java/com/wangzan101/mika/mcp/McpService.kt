@@ -4,12 +4,11 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.R
+import com.wangzan101.mika.enterForeground
 import com.wangzan101.mika.i18n.tr
 import com.wangzan101.mika.settings.FeatureFlags
 import com.wangzan101.mika.task.TaskService
@@ -21,7 +20,7 @@ import com.wangzan101.mika.task.TaskService
  *
  * 电脑经 USB 调试打开、关掉 USB 方式也是起这个服务:清单里它对外开放,但要求调用方持有
  * INTERACT_ACROSS_USERS_FULL。这个权限 shell 有,普通 App 拿不到(只给系统签名和安装器,adb 也授不了),
- * 所以只有 `adb shell am start-foreground-service` 这样以 shell 身份发起的才起得了;Mika 自己起不受限。
+ * 所以只有 `adb shell am start-foreground-service` 这样以 shell 身份发起的才起得了;UNI 自己起不受限。
  * 以前台服务的方式起:安卓 12 起后台的 App 一般不能自己开前台服务,但由 shell 发起的启动不在此限。
  */
 class McpService : Service() {
@@ -35,13 +34,10 @@ class McpService : Service() {
         val applied = !quitting && runCatching { McpModes.apply(intent?.action, runtime.settings, runtime.usb, runtime.relaySettings) }
             .onFailure { Log.w("MikaMcp", "could not update computer access settings", it) }.isSuccess
         // startForegroundService 之后必须尽快进前台,哪怕马上就要退出;系统不让进前台时就此退出,不让进程崩
-        val foreground = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(NOTIFICATION_ID, notification())
-            }
-        }.onFailure { Log.w("MikaMcp", "computer access service could not enter the foreground", it) }.isSuccess
+        val foreground = enterForeground(
+            NOTIFICATION_ID,
+            onFailure = { Log.w("MikaMcp", "computer access service could not enter the foreground", it) },
+        ) { notification() }
         val ready = foreground && !FeatureFlags.get(this).quitRequested() && applied && runCatching { runtime.sync() }
             .onFailure { Log.w("MikaMcp", "could not start computer access", it) }.getOrDefault(false)
         if (!ready) {
@@ -70,7 +66,7 @@ class McpService : Service() {
         val open = TaskService.openApp(this)
         val off = PendingIntent.getService(this, 1, Intent(this, McpService::class.java).setAction(McpModes.ACTION_TURN_OFF),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this, TaskService.CHANNEL_PROGRESS)
+        return Notification.Builder(this, TaskService.CHANNEL_COMPUTER)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(tr(R.string.mcp_notif_title))
             .setContentText(tr(body, port))

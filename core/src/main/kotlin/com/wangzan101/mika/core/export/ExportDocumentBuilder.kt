@@ -5,6 +5,7 @@ import com.wangzan101.mika.core.agent.Conversation
 import com.wangzan101.mika.core.agent.DeskTurn
 import com.wangzan101.mika.core.agent.AttachedPage
 import com.wangzan101.mika.core.agent.QuoteMessage
+import com.wangzan101.mika.core.miniapp.PageValues
 import com.wangzan101.mika.core.run.record.Redactor
 import com.wangzan101.mika.core.screen.user.UserScreenMessage
 import java.util.Locale
@@ -114,7 +115,7 @@ class ExportDocumentBuilder(
             )
         }
 
-        val finalTitle = redact(title.trim().ifEmpty { turns.firstOrNull()?.userText?.take(80) ?: "Mika" }, content)
+        val finalTitle = redact(title.trim().ifEmpty { turns.firstOrNull()?.userText?.take(80) ?: "UNI" }, content)
         return ExportDocument(
             meta = ExportMeta(
                 conversationId = conversationId,
@@ -192,10 +193,10 @@ class ExportDocumentBuilder(
 
     /** 组合消息按 网页来源 → 引用 → 屏幕 → 附件 → 正文 的顺序拆,后面的解析只看剩下的字。 */
     private fun parseMessage(raw: String): ParsedMessage {
-        var text = raw
+        var text = PageValues.plain(raw)
         val page = AttachedPage.parse(text).let { p -> p.page?.also { text = p.words } }
         val quote = QuoteMessage.parse(text).let { p ->
-            p.quote?.also { text = p.words }?.let { q -> (if (q.from == QuoteMessage.From.Mika) QuoteSource.Mika else QuoteSource.User) to q.text }
+            p.quote?.also { text = p.words }?.let { q -> (if (q.from == QuoteMessage.From.UNI) QuoteSource.UNI else QuoteSource.User) to q.text }
         }
         val screens = UserScreenMessage.parse(text).let { p -> p.screens.also { if (it.isNotEmpty()) text = p.words } }
         val attachments = AttachmentLines.parse(text).let { p -> p.files.also { text = p.words } }

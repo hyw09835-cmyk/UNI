@@ -1,8 +1,8 @@
 package com.wangzan101.mika.chat.ui
-import com.wangzan101.mika.R
-import com.wangzan101.mika.i18n.tr
+import com.wangzan101.mika.core.miniapp.PageValues
 import com.wangzan101.mika.chat.RetryAttachmentStatus
 import com.wangzan101.mika.chat.CurrentChat
+import com.wangzan101.mika.chat.ConversationStore
 import com.wangzan101.mika.cap.sandbox.ImportResult
 import com.wangzan101.mika.cap.sandbox.AttachmentFailure
 import com.wangzan101.mika.core.agent.QuoteMessage
@@ -13,7 +13,6 @@ import com.wangzan101.mika.task.SteerState
 import com.wangzan101.mika.task.unconsumed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -28,13 +27,11 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
     private val _deleted = session._deleted
     private var liveIndex by session::liveIndex
     private var lingerJob by session::lingerJob
-    private var pendingStart by session::pendingStart
     private var screenSeen by session::screenSeen
     private var pipClosed by session::pipClosed
     private val scope = vm.scope
     private val actions = vm.actions
     private val store = vm.store
-    private val serviceBusy = vm.serviceBusy
     private val activeConversations = vm.activeConversations
     private val importAttachments = vm.importAttachments
     private val clock = vm.clock
@@ -60,10 +57,12 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
     /**
      * 发送输入框里的话;有引用时引用写在话的前面(见 [QuoteMessage]),发出去后清掉。返回 false 表示没发出去(条件不满足)。
      * 去向按先后:通话在等主人回话时交给通话;任务在等回答时是回答;带附件时派成前台跟着的一件新任务(不经前台模型);
-     * 其余都交给这条会话的前台(前台在回话时照样能发,不变成「任务在跑」)。正在跟用户学习、或用户暂停了 Mika 时一律不发。
+     * 其余都交给这条会话的前台(前台在回话时照样能发,不变成「任务在跑」)。正在跟用户学习、或用户暂停了 UNI 时一律不发。
      * 前台派出的子任务的对话不走前台(见 [ChatDesk.handles]):任务在跑时这句插给它,空着时开新的一件,带附件时随新任务开。
      */
     fun send(text: String, check: Prerequisites.Check): Boolean {
+        val ui = _ui.value
+        if (ui.editing != null) return false
         if (paused()) {
             vm.onPausedBlocked()
             return false
@@ -72,10 +71,9 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
             onTeachingBlocked()
             return false
         }
-        session.refreshParallel()
-        val ui = _ui.value
         if (ui.importing) return false
-        val routed = route(text.trim(), ui, check)
+        // 输入框里的字(打的、说的、粘贴的):去掉小应用页面值的标记,见 PageValues
+        val routed = route(PageValues.plain(text).trim(), ui, check)
         if (routed == Routed.Sent) {
             _ui.value.conversationId?.let(vm::flushPendingMainModel)
             clearSent(ui, text)
@@ -99,7 +97,7 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
         if (words.isNotEmpty() && ui.conversationId?.let { vm.ownerAnswer(it, goal) } == true) return Routed.Sent
         // 任务在等回答:这句就是回答
         if (words.isNotEmpty() && ui.composer == ComposerMode.Answer) {
-            act({ actions.answer(goal) }) { actions.answerIn(it, goal) }
+            act { actions.answerIn(it, goal) }
             return Routed.Sent
         }
         // 只有「没主模型」可以由本对话的有效选择补足；其余前置条件原样保留。
@@ -118,28 +116,42 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
         }
         val id = ui.conversationId ?: store.newConversation()
         if (ui.conversationId == null) vm.bindPendingMainModel(id)
+        val accepted = deliver(id, goal, ui.composer)
+        if (!accepted && desk != null && ui.conversationId == null) {
+            vm.unbindPendingMainModel(id)
+            vm.refreshMainModel()
+        }
+        return if (accepted) Routed.Sent else Routed.NotSent
+    }
+
+    /**
+     * 不带新附件的一句 [goal] 交出去(输入框发送和编辑后重发共用):接了前台交给前台;
+     * 不走前台时任务在跑就插给它(不另开),空着时开新任务。[editHistory] 是编辑重发时这句改前的版本。
+     * 重发的 [beforeSend] 在入口确认接得下这句后才截断旧轮次。
+     */
+    private fun deliver(
+        id: String,
+        goal: String,
+        composer: ComposerMode,
+        editHistory: List<String> = emptyList(),
+        beforeSend: (() -> Boolean)? = null,
+    ): Boolean {
+        val desk = vm.deskFor(id)
         if (desk != null) {
             claim(id)
-            val accepted = desk.line(id).send(goal)
-            if (!accepted && ui.conversationId == null) {
-                vm.unbindPendingMainModel(id)
-                vm.refreshMainModel()
-            }
-            return if (accepted) Routed.Sent else Routed.NotSent
+            return desk.line(id).send(goal, editHistory, beforeSend)
         }
-        // 不走前台:任务在跑时这句插给它(不另开),空着时照旧开新任务
-        if (ui.composer == ComposerMode.Busy) return if (steer(id, goal)) Routed.Sent else Routed.NotSent
-        if (ui.composer != ComposerMode.Idle) return Routed.NotSent
-        begin(goal, id)
-        return Routed.Sent
+        if (composer == ComposerMode.Busy && beforeSend == null) return steer(id, goal)
+        if (composer != ComposerMode.Idle || beforeSend?.invoke() == false) return false
+        begin(goal, id, editHistory = editHistory)
+        return true
     }
 
     /**
      * 插话给这条会话正在跑的任务:挂在进行中的那一问下面(先显示「待送达」),交给服务。
-     * 任务还在等前一件让出服务(还没真正开始)时不发,话留在输入框里。
      */
     private fun steer(id: String, text: String): Boolean {
-        if (liveIndex !in _ui.value.exchanges.indices || pendingStart?.isActive == true) return false
+        if (liveIndex !in _ui.value.exchanges.indices) return false
         val note = SteerNote(java.util.UUID.randomUUID().toString(), text, SteerState.Pending)
         _ui.update { ui ->
             if (liveIndex !in ui.exchanges.indices) return@update ui
@@ -184,8 +196,17 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
      * (见 [DeskChatOps.sendFiles]);没接前台时照旧在这条会话里开始任务。
      * 有附件没收下时保留草稿并列出失败项,由用户重试或移除后再发送。
      * 复制期间换了对话或开始了别的任务就不发了(复制进去的文件留在原对话的工作区里)。
+     * 编辑后重发([fromDraft] 为 false)走同一条路:附件是这条会话工作区里已有的文件,不动输入框里的草稿;
+     * 它把截掉旧轮次的 [commit] 留给这里:确定要发了(附件都收下了、还在这个对话里)才做,返回 false 就不发。
      */
-    private fun sendWithAttachments(text: String, items: List<PendingAttachment>, check: Prerequisites.Check): Boolean {
+    private fun sendWithAttachments(
+        text: String,
+        items: List<PendingAttachment>,
+        check: Prerequisites.Check,
+        fromDraft: Boolean = true,
+        editHistory: List<String> = emptyList(),
+        commit: () -> Boolean = { true },
+    ): Boolean {
         if (!check.canStartTask) {
             _ui.update { it.copy(blocked = check.blockers) }
             return false
@@ -193,7 +214,7 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
         val id = session.draftConversation()
         val submitted = _ui.value.draft()
         val serialBefore = sharedDraftSerial
-        val importingFileNames = submitted.sharedDraft?.attachments?.map { it.fileName }.orEmpty()
+        val importingFileNames = if (fromDraft) submitted.sharedDraft?.attachments?.map { it.fileName }.orEmpty() else emptyList()
         sharedDrafts?.setImporting(importingFileNames, true)
         val importedUris = items.map { it.uri }.distinct()
         importedUris.forEach { uri -> libraryImports[uri] = (libraryImports[uri] ?: 0) + 1 }
@@ -245,17 +266,19 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
             val goal = withAttachments(text, r.added)
             val now = _ui.value
             if (goal.isEmpty() || now.conversationId != id || id in _deleted.value) return@launch
-            val currentAttachments = now.attachments
-            val draftReplaced = sharedDraftSerial != serialBefore
-            val keepNewerAttachments = draftReplaced || currentAttachments != submitted.attachments
             // 交给前台时不看有没有任务在跑;不走前台时照旧:复制期间开始了别的任务就不发了,草稿和附件留着
             val accepted = desk != null || now.composer == ComposerMode.Idle
+            // 编辑后重发到这里才截掉旧轮次,编辑前输入框里的草稿也在那一步放回来:当前的附件等它做完再读
+            if (accepted && !commit()) return@launch
+            val currentAttachments = _ui.value.attachments
+            val draftReplaced = !fromDraft || sharedDraftSerial != serialBefore
+            val keepNewerAttachments = draftReplaced || currentAttachments != submitted.attachments
             if (accepted && desk != null) {
                 if (!keepNewerAttachments) vm.drafting.discardSharedDraft()
                 claim(id)
-                desk.line(id).sendFiles(text, goal, r.added, deskTitle(text, items))
+                desk.line(id).sendFiles(text, goal, r.added, deskTitle(text, items), editHistory)
             } else if (accepted) {
-                begin(goal, id, clearDraftAttachments = !keepNewerAttachments)
+                begin(goal, id, clearDraftAttachments = !keepNewerAttachments, editHistory = editHistory)
             }
             if (accepted) {
                 vm.flushPendingMainModel(id)
@@ -278,8 +301,13 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
     private fun deskTitle(text: String, items: List<PendingAttachment>): String =
         QuoteMessage.words(text).trim().ifBlank { items.joinToString("、") { it.name } }
 
-    /** 在对话 [id] 里开始新任务 [goal]:界面上加一问一答,交给服务(并行关着、服务还忙时排在它收尾后面)。 */
-    private fun begin(goal: String, id: String, clearDraftAttachments: Boolean = true) {
+    /** 在对话 [id] 里开始新任务 [goal]:界面上加一问一答,交给服务。 */
+    private fun begin(
+        goal: String,
+        id: String,
+        clearDraftAttachments: Boolean = true,
+        editHistory: List<String> = emptyList(),
+    ) {
         lingerJob?.cancel()
         // 真正开始任务后,草稿附件已在工作区,可以清掉私有暂存副本。
         if (clearDraftAttachments) vm.drafting.discardSharedDraft()
@@ -294,7 +322,14 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
             val nextAttachments = if (clearDraftAttachments) emptyList() else it.attachments
             it.copy(
                 conversationId = id,
-                exchanges = it.exchanges + Exchange(goal, emptyList(), ExchangeStatus.Working, live = true, startedAt = clock()),
+                exchanges = it.exchanges + Exchange(
+                    goal,
+                    emptyList(),
+                    ExchangeStatus.Working,
+                    live = true,
+                    startedAt = clock(),
+                    editHistory = editHistory,
+                ),
                 blocked = null,
                 attachments = nextAttachments,
                 pip = session.gated(PipUi(visible = true)),
@@ -303,24 +338,8 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
                 queued = it.queued.filterNot { q -> q.text == goal },
             )
         }
-        // 并行时服务忙着(别的对话的任务在跑)也直接交给它
-        if (serviceBusy.value && !session.parallel()) {
-            // 等着的这段时间说清楚在等什么,不让它看着像卡住了;交给服务后由任务自己的状态接着写
-            _ui.update { ui ->
-                val exchanges = ui.exchanges.toMutableList()
-                exchanges[liveIndex] = exchanges[liveIndex].copy(line = tr(R.string.chat_wait_previous_task))
-                ui.copy(exchanges = exchanges)
-            }
-            // 交过去时别处(定时、电脑)可能刚好先开始了一个:服务把它排在那个后面,不丢
-            pendingStart = scope.launch {
-                serviceBusy.first { !it }
-                pendingStart = null
-                actions.start(goal, id)
-                // 排队项早已持久化;原话任务收尾时服务按 FIFO 取出,不在这里重写或抢跑
-            }
-        } else {
-            actions.start(goal, id)
-        }
+        // 服务忙着(别的对话的任务在跑)也直接交给它
+        actions.start(goal, id)
     }
 
     /** 当前没有任务在跑时,把排队的第一件开始(排队条上的「现在开始」)。 */
@@ -373,6 +392,174 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
         return parsed.words
     }
 
+    fun editBlocked(): Boolean {
+        val ui = _ui.value
+        val id = ui.conversationId ?: return true
+        if (id in activeConversations.value || id in _deleted.value || id in session.deleting) return true
+        if (session.busy() || ui.importing || ui.queued.isNotEmpty()) return true
+        if (ui.deskTasks.any { it.inProgress } || ui.exchanges.any { it.deskReply != null && it.status == ExchangeStatus.Working }) return true
+        return false
+    }
+
+    fun editableTurn(key: String): Int? =
+        retryableTurn(_ui.value.exchanges, key, editBlocked())
+
+    fun startEditMessage(turnIndex: Int): Boolean {
+        if (editBlocked()) return false
+        val ui = _ui.value
+        if (!canRetryAt(ui.exchanges, turnIndex, false)) return false
+        val ex = ui.exchanges[turnIndex]
+        val parts = EditableMessageParts.parse(ex.goal)
+        val stashed = ui.editing?.stashedDraft ?: ui.draft()
+        val hasReply = when (val st = ex.status) {
+            is ExchangeStatus.Done -> st.answer.isNotBlank()
+            is ExchangeStatus.Failed -> true
+            is ExchangeStatus.Cancelled -> st.summary != null
+            else -> false
+        } || ex.deskReply?.isNotBlank() == true || ex.deskTasks.isNotEmpty()
+        val preview = parts.words.ifBlank { parts.quote?.text.orEmpty() }.trim()
+        val editing = EditingMessage(
+            turnIndex = turnIndex,
+            originalGoal = ex.goal,
+            previewText = preview,
+            hasLaterTurns = turnIndex < ui.exchanges.lastIndex,
+            hasReply = hasReply,
+            hasNonTextPayload = parts.hasNonTextPayload,
+            stashedDraft = stashed,
+        )
+        _ui.update {
+            it.copy(
+                editing = editing,
+                input = parts.words,
+                quote = parts.quote,
+                attachments = emptyList(),
+                sharedDraft = null,
+                rejectedAttachments = emptyList(),
+                overLimit = 0,
+                blocked = null,
+            )
+        }
+        return true
+    }
+
+    fun cancelEditMessage() {
+        val ui = _ui.value
+        val editing = ui.editing ?: return
+        _ui.update {
+            editing.stashedDraft.applyTo(it).copy(editing = null, blocked = null)
+        }
+    }
+
+    fun hasPendingEditChanges(): Boolean {
+        val ui = _ui.value
+        val editing = ui.editing ?: return false
+        val parts = EditableMessageParts.parse(editing.originalGoal)
+        if (!parts.canSave(ui.input)) return false
+        return parts.compose(ui.input, ui.quote) != editing.originalGoal
+    }
+
+    fun saveEditOnly(): Boolean {
+        if (editBlocked()) return false
+        val ui = _ui.value
+        val id = ui.conversationId ?: return false
+        val editing = ui.editing ?: return false
+        if (editing.turnIndex !in ui.exchanges.indices) return false
+        val parts = EditableMessageParts.parse(editing.originalGoal)
+        if (!parts.canSave(ui.input)) return false
+        val newGoal = parts.compose(ui.input, ui.quote)
+        val changed = newGoal != editing.originalGoal
+        if (changed && !store.editTurnUserText(id, editing.turnIndex, newGoal)) {
+            return false
+        }
+        _ui.update { now ->
+            val updatedExchanges = if (editing.turnIndex in now.exchanges.indices) {
+                now.exchanges.toMutableList().also { list ->
+                    val current = list[editing.turnIndex]
+                    list[editing.turnIndex] = current.copy(
+                        goal = newGoal,
+                        edited = current.edited || changed,
+                        editHistory = if (changed) (current.editHistory + current.goal).takeLast(ConversationStore.MAX_EDIT_HISTORY) else current.editHistory,
+                    )
+                }
+            } else now.exchanges
+            editing.stashedDraft.applyTo(now).copy(
+                exchanges = updatedExchanges,
+                editing = null,
+                blocked = null,
+            )
+        }
+        return true
+    }
+
+    /** 气泡下的「重发」:把编辑过、还没重发的第 [turnIndex] 轮按现在的样子重新发出去。 */
+    fun resendEditedTurn(turnIndex: Int, check: Prerequisites.Check): Boolean {
+        val ex = _ui.value.exchanges.getOrNull(turnIndex) ?: return false
+        return resend(turnIndex, ex.goal, ex.editHistory, check) { it }
+    }
+
+    /** 编辑框里点「保存并重发」:改好的话替换这一轮,丢掉它的回复和之后的轮次,重新发出去。 */
+    fun saveEditAndResend(check: Prerequisites.Check): Boolean {
+        val ui = _ui.value
+        val editing = ui.editing ?: return false
+        val current = ui.exchanges.getOrNull(editing.turnIndex) ?: return false
+        val parts = EditableMessageParts.parse(editing.originalGoal)
+        if (!parts.canSave(ui.input)) return false
+        val newGoal = parts.compose(ui.input, ui.quote)
+        val history = if (newGoal != editing.originalGoal) (current.editHistory + editing.originalGoal).takeLast(ConversationStore.MAX_EDIT_HISTORY)
+            else current.editHistory
+        return resend(editing.turnIndex, newGoal, history, check) { editing.stashedDraft.applyTo(it) }
+    }
+
+    /**
+     * 两个重发入口共用:截掉第 [turnIndex] 轮及以后,再把 [goal] 交给和输入框发送同一套分发([dispatchResend])。
+     * 截断跟着分发走:带附件时要等文件核对过、确定要发了才截,不然附件已经不在工作区时这一轮和后面的轮次就白删了。
+     * 重发后这一轮不再是「编辑过还没重发」,改前的版本 [history] 跟着新的一轮留下。[restore] 放回编辑前的输入框草稿。
+     */
+    private fun resend(turnIndex: Int, goal: String, history: List<String>, check: Prerequisites.Check, restore: (ChatUi) -> ChatUi): Boolean {
+        if (paused()) {
+            vm.onPausedBlocked()
+            return false
+        }
+        if (teaching()) {
+            onTeachingBlocked()
+            return false
+        }
+        if (editBlocked()) return false
+        val ui = _ui.value
+        val id = ui.conversationId ?: return false
+        if (!canRetryAt(ui.exchanges, turnIndex, false)) return false
+        val effectiveCheck = withConversationMainModel(check)
+        if (!effectiveCheck.canStartTask) {
+            _ui.update { it.copy(blocked = effectiveCheck.blockers) }
+            return false
+        }
+        fun commit(): Boolean {
+            if (!store.truncateFrom(id, turnIndex)) return false
+            store.carryEditHistory(id, goal, history)
+            _ui.update { now ->
+                restore(now).copy(exchanges = now.exchanges.take(turnIndex), editing = null, blocked = null)
+            }
+            vm.flushPendingMainModel(id)
+            return true
+        }
+        return dispatchResend(id, goal, history, effectiveCheck, commit = ::commit)
+    }
+
+    /**
+     * 重发和输入框发送走同一条分发:原话带着这条会话工作区里的附件时照带附件发送([sendWithAttachments]:
+     * 接了前台时派成带文件的后台任务,文件复制进子会话),否则照普通一句([deliver])。
+     * 带附件时文件要先核对,截掉旧轮次的 [commit] 跟着交给 [sendWithAttachments]:附件已经不在工作区时
+     * 这一轮和后面的轮次都留着,不发,停在编辑状态并列出没收下的文件。
+     */
+    private fun dispatchResend(id: String, goal: String, history: List<String>, check: Prerequisites.Check, commit: () -> Boolean): Boolean {
+        val parts = EditableMessageParts.parse(goal)
+        if (parts.files.isEmpty()) return deliver(id, goal, _ui.value.composer, history, beforeSend = commit)
+        val items = parts.files.map { (path, _) ->
+            PendingAttachment("workspace:$id:$path", path.substringAfterLast('/'), 0L, workspaceConversationId = id, workspacePath = path)
+        }
+        return sendWithAttachments(parts.withoutFiles(), items, check, fromDraft = false, editHistory = history, commit = commit)
+    }
+
     fun dismissBlocked() = _ui.update { it.copy(blocked = null) }
 
     /** 停止:任务连同还没交到它手里的插话一起作废(插话不再当成下一件事)。 */
@@ -384,48 +571,30 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
             }
             ui.copy(exchanges = exchanges)
         }
-        val pending = pendingStart
-        if (pending == null || !pending.isActive) {
-            // 这个对话在服务里有任务(在跑或排着队)就只停它:不带编号的停止按服务显示中的任务算,
-            // 这条还排在别处开始的任务后面时,停掉的会是那个任务
-            val id = _ui.value.conversationId
-            if (id != null && id in activeConversations.value) actions.cancelIn(id) else act({ actions.cancel() }) { actions.cancelIn(it) }
-            return
-        }
-        // 任务还没交给服务:作废这次开始;服务里正在收尾的是上一个任务,不去碰它
-        pending.cancel()
-        pendingStart = null
-        _ui.update { ui ->
-            val exchanges = ui.exchanges.toMutableList()
-            if (liveIndex in exchanges.indices) exchanges[liveIndex] = exchanges[liveIndex].copy(status = ExchangeStatus.Cancelled())
-            // 明确排队的下一件有独立持久生命周期,取消原话开始也不删它。
-            ui.copy(exchanges = exchanges, pip = PipUi(), composer = ComposerMode.Idle)
-        }
-        liveIndex = -1
+        // 这个对话在服务里有任务(在跑或排着队)就只停它;没有就不发
+        act { actions.cancelIn(it) }
     }
 
-    fun resume() = act({ actions.resume() }) { actions.resumeIn(it) }
+    fun resume() = act { actions.resumeIn(it) }
 
-    fun takeOver() = act({ actions.takeOver() }) { actions.takeOverIn(it) }
+    fun takeOver() = act { actions.takeOverIn(it) }
 
-    fun handBack() = act({ actions.handBack() }) { actions.handBackIn(it) }
+    fun handBack() = act { actions.handBackIn(it) }
 
-    fun finishedMyself() = act({ actions.finishedMyself() }) { actions.finishedMyselfIn(it) }
+    fun finishedMyself() = act { actions.finishedMyselfIn(it) }
 
-    fun skip() = act({ actions.skip() }) { actions.skipIn(it) }
+    fun skip() = act { actions.skipIn(it) }
 
-    fun answer(text: String) = act({ actions.answer(text) }) { actions.answerIn(it, text) }
+    fun answer(text: String) = act { actions.answerIn(it, text) }
 
-    fun approve(key: Int) = act({ actions.approve(key) }) { actions.approveIn(it, key) }
+    fun approve(key: Int) = act { actions.approveIn(it, key) }
 
-    fun decline(key: Int) = act({ actions.decline(key) }) { actions.declineIn(it, key) }
+    fun approveForTask(key: Int) = act { actions.approveForTaskIn(it, key) }
 
-    /**
-     * 应用内的按钮:开关关着时作用于服务显示中的任务(M1);并行时带上按下那一刻屏上的对话,只作用于它的任务,
-     * 这个对话没有任务就不发。
-     */
-    private inline fun act(serial: () -> Unit, scoped: (String) -> Unit) {
-        if (!session.parallel()) return serial()
+    fun decline(key: Int) = act { actions.declineIn(it, key) }
+
+    /** 应用内的按钮:带上按下那一刻屏上的对话,只作用于它的任务,这个对话没有任务就不发。 */
+    private inline fun act(scoped: (String) -> Unit) {
         val id = _ui.value.conversationId ?: return
         if (id in activeConversations.value) scoped(id)
     }
@@ -454,16 +623,5 @@ internal class ChatSendOps(private val vm: ChatViewModel, private val session: C
     fun togglePipSound() {
         val id = _ui.value.conversationId ?: return
         actions.togglePipSoundIn(id)
-    }
-
-    /** 分享切走前,把仍在等串行服务空闲的原任务交给服务排队;只取消界面里的等待协程,不取消任务。 */
-    fun handOffPendingStart() {
-        val pending = pendingStart?.takeIf { it.isActive } ?: return
-        val id = _ui.value.conversationId
-        val live = _ui.value.exchanges.getOrNull(liveIndex)
-        pendingStart = null
-        pending.cancel()
-        if (id == null || live == null) return
-        actions.start(live.goal, id)
     }
 }

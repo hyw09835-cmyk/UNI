@@ -6,6 +6,7 @@ import com.wangzan101.mika.core.screen.observation.ObsKind
 import com.wangzan101.mika.core.screen.observation.Observation
 import com.wangzan101.mika.core.screen.observation.Trust
 import com.wangzan101.mika.core.screen.observation.Untrusted
+import com.wangzan101.mika.core.miniapp.MINIAPP
 import com.wangzan101.mika.core.prompt.Prompts
 import com.wangzan101.mika.core.run.record.Redactor
 import com.wangzan101.mika.core.run.Attendance
@@ -48,6 +49,8 @@ internal object SpawnAgent : AgentTool {
     override val verb = Verb.SpawnAgent
     override val risk = Risk.Write
     override val offScreen = true
+    /** 子任务自己跑完整的任务循环,步数有上限,每一步动作各有时限。 */
+    override val boundedInside = true
     override val def = ToolDef("spawn_agent", Prompts.tool("spawn_agent",
         "steps" to DEFAULT_STEPS, "maxSteps" to MAX_STEPS, "chars" to DEFAULT_RESULT_CHARS, "maxChars" to MAX_RESULT_CHARS), mapOf(
         "goal" to str("One bounded research question, for a single child agent. Use tasks instead to run several at once."),
@@ -97,8 +100,9 @@ internal object SpawnAgent : AgentTool {
                                format: String?, steps: Int, limit: Int, parallelChild: Boolean = false): ToolExecution {
         val child = RunSpec(RunId(UUID.randomUUID().toString()), goal, parent.threadId,
             provenance = RunProvenance(RunOrigin.Child, Attendance.Unattended),
-            capabilities = setOf("web", "sandbox"), readOnly = true, parent = parent.id, stepBudget = steps,
-            parallelChild = parallelChild)
+            // 小应用只读(只剩 miniapp_open、miniapp_query);数据来源的 Run 派出的子任务也只能看它那一个小应用(设计稿 §10.1)
+            capabilities = setOf("web", "sandbox", MINIAPP), readOnly = true, parent = parent.id, stepBudget = steps,
+            parallelChild = parallelChild, miniappScope = parent.miniappScope)
         val result = host.spawn(child, format)
         val text = result.text.take(limit)
         return ToolExecution(buildJsonObject {

@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** 引用前面的消息:写进话里给模型的样子、截断、拆回来,旧的话照原样;存下的轮次带着引用。 */
 class QuoteMessageTest {
-    private val mika = QuoteMessage.Quote(QuoteMessage.From.Mika, "明天上午有小雨\n下午转晴")
+    private val mika = QuoteMessage.Quote(QuoteMessage.From.UNI, "明天上午有小雨\n下午转晴")
 
     @Test fun theModelSeesWhoIsQuotedAndWhat() {
         assertEquals(
@@ -22,13 +22,13 @@ class QuoteMessageTest {
         // 引的内容里的空行写成单独一个「>」,整块仍连在一起
         assertEquals(
             "> [Quoting your earlier reply]\n> 第一段\n>\n> 第二段\n\n继续",
-            QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.Mika, "第一段\n\n第二段"), "继续"),
+            QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.UNI, "第一段\n\n第二段"), "继续"),
         )
     }
 
     @Test fun noQuoteLeavesTheWordsAlone() {
         assertEquals("查天气", QuoteMessage.compose(null, "查天气"))
-        assertEquals("查天气", QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.Mika, "  "), "查天气"))
+        assertEquals("查天气", QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.UNI, "  "), "查天气"))
     }
 
     @Test fun longQuotesAreClipped() {
@@ -37,8 +37,16 @@ class QuoteMessageTest {
         assertEquals(QuoteMessage.MAX_CHARS + 1, clipped.length)
         assertTrue(clipped.endsWith("…"))
         assertEquals("短的", QuoteMessage.clip("  短的 \n"))
-        val sent = QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.Mika, long), "这段太长了")
+        val sent = QuoteMessage.compose(QuoteMessage.Quote(QuoteMessage.From.UNI, long), "这段太长了")
         assertEquals(clipped, QuoteMessage.parse(sent).quote?.text)
+    }
+
+    /** 引用按单元截到 MAX_CHARS:切点落在 emoji 中间时退一格,不以半个代理结尾;emoji 整个在上限之内的照旧。 */
+    @Test fun aQuoteIsNotCutInsideAnEmoji() {
+        val long = "字".repeat(QuoteMessage.MAX_CHARS - 1) + "🎉后面还有"
+        assertEquals("字".repeat(QuoteMessage.MAX_CHARS - 1) + "…", QuoteMessage.clip(long))
+        val fits = "字".repeat(QuoteMessage.MAX_CHARS - 2) + "🎉"
+        assertEquals(fits, QuoteMessage.clip(fits))
     }
 
     @Test fun parsesBackWhatWasComposed() {

@@ -24,6 +24,8 @@ class PhoneSetupCopyTest {
 
     private fun allText(): List<String> = buildList {
         add(PhoneSetupCopy.INTRO)
+        add(PhoneSetupCopy.INTRO_SHORT)
+        SetupStep.entries.forEach { addAll(PhoneSetupCopy.trouble(it, assistedDeveloper = false, autoRead = true)) }
         SetupStep.entries.forEach { val c = PhoneSetupCopy.step(it); add(c.title); add(c.body); c.action?.let(::add); add(c.done); add(c.brief) }
         BuiltinShellFailure.entries.forEach { val f = PhoneSetupCopy.failure(it); add(f.title); add(f.body) }
         BuiltinShellFix.entries.forEach { add(PhoneSetupCopy.fixLabel(it)) }
@@ -202,7 +204,7 @@ class PhoneSetupCopyTest {
         assertTrue(PhoneSetupCopy.rootEntryLine(false).contains("已关闭"))
         assertTrue(PhoneSetupCopy.rootEntryLine(true).contains("已开启"))
         assertTrue(PhoneSetupCopy.ROOT_COMMANDS_WARNING.contains("其他 App 的数据"))
-        assertEquals("允许 Mika 执行 root 命令", PhoneSetupCopy.ROOT_COMMANDS)
+        assertEquals("允许 UNI 执行 root 命令", PhoneSetupCopy.ROOT_COMMANDS)
         assertEquals("用 root 启动手机助手", PhoneSetupCopy.ROOT_START)
     }
 

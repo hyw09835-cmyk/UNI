@@ -19,7 +19,7 @@ import java.io.ByteArrayOutputStream
 /**
  * 截下用户此刻在主屏上看着的那一屏,连同前台 App 和屏上的字(见 [UserScreenText]:先读无障碍树,不够用时认画面上的字)。
  * 屏上有防截屏窗口(截图报错,或截出来几乎全黑而屏上有 App 窗口)时不留画面,只记下是哪个 App、截不到。
- * Mika 自己的浮层要不要先藏起来由调用方定(见 [OverlayWindow.hiddenWhile]);读树时浮层、输入法本来就不算。
+ * UNI 自己的浮层要不要先藏起来由调用方定(见 [OverlayWindow.hiddenWhile]);读树时浮层、输入法本来就不算。
  */
 internal object MainScreenCapture {
     private const val TAG = "MikaScreenCapture"
@@ -29,7 +29,7 @@ internal object MainScreenCapture {
 
     sealed interface Result {
         class Captured(val shot: CapturedScreen) : Result
-        /** 前台是 Mika 自己:不截。 */
+        /** 前台是 UNI 自己:不截。 */
         data object Self : Result
         data object Unavailable : Result
     }
@@ -49,6 +49,9 @@ internal object MainScreenCapture {
         val read = runCatching { readTree(service) }.getOrNull()
         return shot to read
     }
+
+    /** 只读树、不截图:画面由别处给(默认数字助理拿到的截图),再交给 [build]。 */
+    fun read(service: ScreenAccessibility): ScreenRead? = runCatching { readTree(service) }.getOrNull()
 
     /** 截下的画面和树整理成一屏(在后台:编码、认字);[topInset]/[bottomInset] 是状态栏、导航条占掉的像素。 */
     suspend fun build(
@@ -101,6 +104,8 @@ internal object MainScreenCapture {
         snapshotId = "user-screen", packageName = r.topPackage, elements = r.entries.map { it.element },
         width = width, height = height, hasWindow = r.anyAppWindow, windows = r.windows,
     )
+
+    internal fun snapshot(read: ScreenRead, width: Int, height: Int) = snapshotOf(read, width, height)
 
     private suspend fun recognize(bmp: Bitmap) = try {
         withTimeoutOrNull(OCR_WAIT_MS) { PhoneOcr.read(bmp.copy(Bitmap.Config.ARGB_8888, false)) }

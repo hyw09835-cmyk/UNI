@@ -14,7 +14,7 @@
 目标：跑 `CapsuleWindowDeviceTest`（收起残帧回归 + 新增的展开几何断言）。**未能执行，环境受阻**，经过如实记录：
 
 1. 首次 `connectedDebugAndroidTest`（class 过滤 CapsuleWindowDeviceTest）：两个用例均以
-   `IllegalStateException: Mika accessibility service is not enabled`（DeviceSupport.kt:50）失败。
+   `IllegalStateException: UNI accessibility service is not enabled`（DeviceSupport.kt:50）失败。
    与 DeviceSupport 的文档一致：instrumentation 启动强停 App，无障碍服务被记为已崩溃不再自动重绑，
    正常应由 `rebindAccessibility()` 的「摘下再放回」触发重绑。
 2. 手工重绑尝试（均无效）：
@@ -22,8 +22,8 @@
      `com.wangzan101.mika/.a11y.MikaAccessibilityService`，后改完整形式
      `com.wangzan101.mika/com.wangzan101.mika.a11y.MikaAccessibilityService`（DeviceSupport 按完整形式做字符串匹配）；
    - 摘下→force-stop→放回；完整 off/on 循环；拉长间隔（5s/15s）循环；
-   - 走系统设置 UI（截图 + 视觉模型导航）：无障碍 → 已下载的服务 → Mika（状态「服务已停止」）→
-     「使用 Mika」开关 → 系统确认弹窗「是否允许 Mika 使用无障碍服务？」→ 允许。
+   - 走系统设置 UI（截图 + 视觉模型导航）：无障碍 → 已下载的服务 → UNI（状态「服务已停止」）→
+     「使用 UNI」开关 → 系统确认弹窗「是否允许 UNI 使用无障碍服务？」→ 允许。
 3. 系统状态一直停在 `Bound services:{} / Binding services:{com.wangzan101.mika/...MikaAccessibilityService}`，
    `Crashed services:{}` 为空；App 进程存活（`dumpsys activity services` 无该服务的 ServiceRecord，
    即绑定从未到达应用侧），logcat 无重试迹象。

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (c) 2026 Mika authors
+# Copyright (c) 2026 UNI authors
 """Tests for tools/mcp/check_catalog.py — offline validation and probe classification."""
 
 import json
@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import check_catalog  # noqa: E402
 
 
-LOCALES = ["en", "zh", "zh-Hant", "ar", "fa", "ja", "ko", "es", "pt", "ru", "id", "tr"]
+LOCALES = ["en", "zh", "zh-Hant", "ar", "fa", "ja", "ko", "es", "pt", "ru", "id", "tr", "vi"]
 
 
 def copy(text):
@@ -159,6 +159,40 @@ class RunTest(unittest.TestCase):
         self.assertFalse(report["ok"])
 
 
+class BundledCatalogTest(unittest.TestCase):
+    """The shipped asset against the locale rule the gate enforces.
+
+    tools/mcp has no CI job, and the Kotlin twin of this check
+    (McpCatalogAssetsTest.everyPresetHasAllLocaleCopyAndValidOfficialSource) needs Gradle, so this is
+    the copy that actually runs wherever the suite runs. Adding a locale to LOCALES without writing
+    its copy reports all 74 presets invalid, which is a loud failure here instead of a silent English
+    fallback in the app.
+    """
+
+    ASSET = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+        "app", "src", "main", "assets", "mcp", "catalog.json",
+    )
+
+    def bundled(self):
+        with open(self.ASSET, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_bundledCatalogCoversEveryLocale(self):
+        report = check_catalog.validate_catalog(self.bundled())
+        self.assertTrue(report["ok"], report["invalid"][:3])
+        self.assertEqual(report["total"], report["valid"])
+
+    def test_everyRequiredLocaleIsPresentOnEveryPreset(self):
+        # Asserted directly, not only through the gate, so a future loosening of validate_catalog's
+        # locale rule cannot quietly take this coverage with it.
+        for p in self.bundled()["presets"]:
+            for loc in check_catalog.LOCALES:
+                self.assertIn(loc, p["summary"], f"{p['id']}: summary missing {loc}")
+                for f in p.get("fields", []):
+                    self.assertIn(loc, f["label"], f"{p['id']}.{f['id']}: label missing {loc}")
+
+
 class RequireOnlineTest(unittest.TestCase):
     """--require-online judges the online probe, so it cannot stand on its own."""
 
@@ -195,6 +229,18 @@ class RequireOnlineTest(unittest.TestCase):
     def test_requireOnlineFailsWhenAPresetIsUnreachable(self):
         # The gate still bites: an unreachable preset is not a verified one.
         self.stub_probe("network_error")
+        self.assertEqual(1, self.run_main([self.catalog_file([preset()]), "--online", "--require-online"]))
+
+    def test_stdioPresetIsTheOneExemption(self):
+        # A stdio preset runs locally, so the probe cannot judge it; it must not fail the gate.
+        self.stub_probe("mcp_ok")
+        local = preset("local", transport="stdio")
+        self.assertEqual(0, self.run_main([self.catalog_file([local]), "--online", "--require-online"]))
+
+    def test_unsupportedRemotePresetIsNotExempt(self):
+        # The exemption is stdio only: "unsupported" alone must still fail, or the gate stops meaning
+        # anything for a server that answered but is not MCP.
+        self.stub_probe("not_mcp")
         self.assertEqual(1, self.run_main([self.catalog_file([preset()]), "--online", "--require-online"]))
 
 

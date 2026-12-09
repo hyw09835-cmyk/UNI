@@ -20,7 +20,7 @@ private val APP_KINDS = listOf(
 
 /**
  * 内置知识 + 用户补充:[notes] 按条目名(App 名或站点域名),附在对应条目正文后面并标明是用户自己写的;
- * [learnedNotes] 是 Mika 自学的 App 知识补充,附在最后并标明试用中还是已核实。
+ * [learnedNotes] 是 UNI 自学的 App 知识补充,附在最后并标明试用中还是已核实。
  * 匹配是确定性的字符串匹配,不调用模型。
  */
 class KnowledgeStore(private val bundled: List<KnowledgeEntry>, notes: Map<String, String> = emptyMap(),
@@ -118,6 +118,7 @@ class KnowledgeStore(private val bundled: List<KnowledgeEntry>, notes: Map<Strin
         fun loadBundled(loader: ClassLoader = KnowledgeStore::class.java.classLoader): List<KnowledgeEntry> {
             val catalog = GuideCatalog.loadBundled(loader)
             val infos = catalog.items.associateBy { it.kind to it.name }
+            val siteDomains = catalog.rows.filter { it.kind == KnowledgeIndex.SITE }.associate { it.name to it.domains }
             return catalog.rows.filter { it.kind == KnowledgeIndex.APP || it.kind == KnowledgeIndex.SITE }.map { e ->
                 val app = e.kind == KnowledgeIndex.APP
                 KnowledgeEntry(
@@ -128,6 +129,7 @@ class KnowledgeStore(private val bundled: List<KnowledgeEntry>, notes: Map<Strin
                     packageAliases = e.packageAliases,
                     links = e.links.map { raw -> raw.split('|').map(String::trim).let { Link(it[0], it[1], it.getOrNull(2)) } },
                     related = if (app) e.sites else e.apps,
+                    webDomains = if (app) e.sites.flatMap { siteDomains[it].orEmpty() }.distinct() else emptyList(),
                     commands = e.commands,
                 )
             }

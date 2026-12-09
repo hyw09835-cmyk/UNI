@@ -1,5 +1,6 @@
 package com.wangzan101.mika.cap.web
 
+import com.wangzan101.mika.core.tool.StepTimer
 import android.os.Build
 import android.util.Log
 import android.view.KeyEvent
@@ -204,10 +205,14 @@ class WebScreen(
         val tab = currentTab()?.takeIf { !it.crashed && borrowed(it) } ?: return withContext(Dispatchers.IO) { host.latestFramePng() }
         val bmp = viewFrame(tab) ?: return null
         return withContext(Dispatchers.IO) {
-            java.io.ByteArrayOutputStream().use { out ->
-                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            // 压缩抛异常时也要回收位图
+            try {
+                java.io.ByteArrayOutputStream().use { out ->
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    out.toByteArray()
+                }
+            } finally {
                 bmp.recycle()
-                out.toByteArray()
             }
         }
     }
@@ -245,9 +250,9 @@ class WebScreen(
         )
     }
 
-    override suspend fun waitStable(timeoutMs: Long): Boolean {
-        val tab = currentTab()?.takeIf { !it.crashed } ?: return true
-        return awaitQuiet(tab, QUIET_MS, timeoutMs)
+    override suspend fun waitStable(timeoutMs: Long): Boolean = StepTimer.settle {
+        val tab = currentTab()?.takeIf { !it.crashed } ?: return@settle true
+        awaitQuiet(tab, QUIET_MS, timeoutMs)
     }
 
     /** 页面的下一次变动(文档变动计数、地址、加载中、弹框),和等安静同一套信号;没有标签时等满时限。 */
@@ -313,6 +318,27 @@ class WebScreen(
                 mouseDoubleClick(CdpGeometry.toCss(x, k), CdpGeometry.toCss(y, k))
             }
             if (!clicked) nativeDoubleTap(tab, x, y)
+            true
+        }
+    }
+
+    override suspend fun longPressRef(ref: String, snapshotId: String, holdMs: Long): ActionResult {
+        val tab = when (val r = ready()) { is Ready.Fail -> return r.result; is Ready.Tab -> r.tab }
+        val t = resolve(tab, ref, snapshotId) ?: return STALE
+        val p = when (val hit = reachable(tab, t)) {
+            is Reach.Point -> hit
+            is Reach.Blocked -> return hit.result
+        }
+        return verified(tab, t.relocatedTo) {
+            input(tab).hold(p.x, p.y, holdMs)
+            true
+        }
+    }
+
+    override suspend fun longPressXY(x: Int, y: Int, holdMs: Long): ActionResult {
+        val tab = when (val r = ready()) { is Ready.Fail -> return r.result; is Ready.Tab -> r.tab }
+        return verified(tab) {
+            input(tab).hold(x, y, holdMs)
             true
         }
     }
@@ -579,7 +605,7 @@ class WebScreen(
         }
     }
 
-    /** web_script:在当前标签真实页面的隔离世界里跑;动作经 [bridge] 回到 Mika 的动作路径。没有 DevTools 会话时报 devtools_unavailable。 */
+    /** web_script:在当前标签真实页面的隔离世界里跑;动作经 [bridge] 回到 UNI 的动作路径。没有 DevTools 会话时报 devtools_unavailable。 */
     override suspend fun runScript(code: String, timeoutMs: Long, bridge: ScriptBridge): ScriptRun {
         crashedTab()?.takeIf { currentTab() == null }?.let { throw WebTabCrashed(it) }
         val tab = currentTab() ?: return ScriptRun.Failed(NO_TAB, "No web page is open.")

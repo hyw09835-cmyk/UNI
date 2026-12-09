@@ -1,5 +1,6 @@
 package com.wangzan101.mika.task.ui
 
+import com.wangzan101.mika.i18n.ClockFormat
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -69,8 +71,10 @@ import com.wangzan101.mika.i18n.uiLocale
 import com.wangzan101.mika.settings.DeviceAccessSettings
 import com.wangzan101.mika.ui.components.ButtonKind
 import com.wangzan101.mika.ui.components.ButtonSize
+import com.wangzan101.mika.ui.components.FooterNote
 import com.wangzan101.mika.ui.components.GroupCard
 import com.wangzan101.mika.ui.components.GroupLabel
+import com.wangzan101.mika.ui.components.InputRow
 import com.wangzan101.mika.ui.components.KeyboardDismissArea
 import com.wangzan101.mika.ui.components.ListRow
 import com.wangzan101.mika.ui.components.MikaButton
@@ -295,7 +299,7 @@ fun PlanEditorDialog(
                                         PickerTapTile(
                                             icon = MikaIcons.Clock,
                                             label = tr(R.string.plans_time),
-                                            value = PlanTimeFormat.formatTime(parsedFirst.toLocalTime(), use24Hour, locale),
+                                            value = ClockFormat.formatTime(parsedFirst.toLocalTime(), use24Hour, locale),
                                             tag = "plan-editor-first-time-pick",
                                             modifier = Modifier.weight(1f),
                                             onClick = { pickingTime = TimeTarget.FirstRun(parsedFirst.toLocalDate()) },
@@ -405,6 +409,46 @@ fun PlanEditorDialog(
 
                         if (!draft.reminder && deviceAccess != null) {
                             ScreenOffSetupCard(deviceAccess)
+                        }
+
+                        if (!draft.reminder) {
+                            var callPreauthExpanded by remember(original) { mutableStateOf(draft.preauthorizedCallNumber.isNotBlank()) }
+                            GroupLabel(tr(R.string.plans_preauth_call_title))
+                            GroupCard {
+                                ListRow(
+                                    icon = MikaIcons.Phone,
+                                    title = tr(R.string.plans_preauth_call_title),
+                                    subtitle = tr(R.string.plans_preauth_call_sub),
+                                    first = true,
+                                    onClick = {
+                                        callPreauthExpanded = !callPreauthExpanded
+                                        if (!callPreauthExpanded) draft = draft.copy(preauthorizedCallNumber = "")
+                                    },
+                                ) {
+                                    MikaSwitch(
+                                        checked = callPreauthExpanded,
+                                        onCheckedChange = { on ->
+                                            callPreauthExpanded = on
+                                            if (!on) draft = draft.copy(preauthorizedCallNumber = "")
+                                        },
+                                        modifier = Modifier.testTag("plan-editor-preauth-call-toggle"),
+                                    )
+                                }
+                                if (callPreauthExpanded) {
+                                    HorizontalDivider()
+                                    InputRow(
+                                        label = tr(R.string.plans_preauth_call_number),
+                                        value = draft.preauthorizedCallNumber,
+                                        onChange = { draft = draft.copy(preauthorizedCallNumber = it.take(32)) },
+                                        placeholder = tr(R.string.plans_preauth_call_number_hint),
+                                        keyboard = KeyboardType.Phone,
+                                        modifier = Modifier.testTag("plan-editor-preauth-call-number"),
+                                    )
+                                }
+                            }
+                            if (callPreauthExpanded) {
+                                FooterNote(tr(R.string.plans_preauth_call_foot))
+                            }
                         }
 
                         if (!draft.reminder) {
@@ -586,7 +630,7 @@ fun PlanEditorDialog(
                                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                                     upcomingRuns.firstOrNull()?.let { firstAtMs ->
                                         val firstZdt = Instant.ofEpochMilli(firstAtMs).atZone(pickerZone)
-                                        val friendly = "${PlanTimeFormat.formatFriendlyDate(firstZdt.toLocalDate(), todayInZone, tr(R.string.plans_today), tr(R.string.plans_tomorrow), locale)} · ${PlanTimeFormat.formatTime(firstZdt.toLocalTime(), use24Hour, locale)}"
+                                        val friendly = "${PlanTimeFormat.formatFriendlyDate(firstZdt.toLocalDate(), todayInZone, tr(R.string.plans_today), tr(R.string.plans_tomorrow), locale)} · ${ClockFormat.formatTime(firstZdt.toLocalTime(), use24Hour, locale)}"
                                         val rel = formatDuration(firstAtMs - nowMs, locale)
                                         Text(
                                             tr(R.string.plans_next_in, friendly, rel),
@@ -599,7 +643,7 @@ fun PlanEditorDialog(
                                     Text(tr(R.string.plans_preview), style = MikaType.Caption, color = MikaTheme.colors.ink3)
                                     upcomingRuns.forEachIndexed { index, at ->
                                         val zdt = Instant.ofEpochMilli(at).atZone(pickerZone)
-                                        val formatted = "${PlanTimeFormat.formatFriendlyDate(zdt.toLocalDate(), todayInZone, tr(R.string.plans_today), tr(R.string.plans_tomorrow), locale)} ${PlanTimeFormat.formatTime(zdt.toLocalTime(), use24Hour, locale)}"
+                                        val formatted = "${PlanTimeFormat.formatFriendlyDate(zdt.toLocalDate(), todayInZone, tr(R.string.plans_today), tr(R.string.plans_tomorrow), locale)} ${ClockFormat.formatTime(zdt.toLocalTime(), use24Hour, locale)}"
                                         Text(
                                             "${index + 1}  $formatted (${pickerZone.id})",
                                             Modifier.testTag("plan-editor-preview-$index"),

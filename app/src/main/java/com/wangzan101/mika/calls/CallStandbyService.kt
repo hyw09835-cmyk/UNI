@@ -7,12 +7,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.R
+import com.wangzan101.mika.enterForeground
 import com.wangzan101.mika.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,16 +47,11 @@ class CallStandbyService : Service() {
         // Always acknowledge the OS start before rejecting a stale or cancelled request. Android may
         // crash the process if we stop before acknowledging a startForegroundService delivery.
         val notificationAllowed = notificationsAvailable(this, create = true)
-        if (!promoted) promoted = runCatching {
-            val notification = notification(Notice(getString(R.string.calls_standby_checking), null))
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-        }.isSuccess
+        if (!promoted) promoted = enterForeground(NOTIFICATION_ID) {
+            notification(Notice(getString(R.string.calls_standby_checking), null))
+        }
         if (!promoted) {
-            if (explicit || intent == null) calls?.onStandbyStartFailed(getString(R.string.calls_standby_start_blocked))
+            if (explicit || intent == null) calls?.onStandbyStartFailed(CallText.raw(getString(R.string.calls_standby_start_blocked)))
             requestStop(startId)
             return START_NOT_STICKY
         }
@@ -67,9 +62,9 @@ class CallStandbyService : Service() {
         }
         val incoming = calls.hasAuthorizedIncomingStandby() && (intent == null || calls.isIncomingStandbyStartRequested() || stickyAutoAnswer)
         if (!notificationAllowed || !CallStandbyPolicy.acceptsStart(incoming, explicit, calls.hasOutgoingForegroundWork())) {
-            calls.onStandbyStartFailed(getString(
+            calls.onStandbyStartFailed(CallText.raw(getString(
                 if (notificationAllowed) R.string.calls_standby_not_ready else R.string.calls_standby_notifications_required,
-            ))
+            )))
             requestStop(startId)
             return START_NOT_STICKY
         }
@@ -152,7 +147,7 @@ class CallStandbyService : Service() {
         const val CHANNEL = "mika_call_standby"
         private const val ACTION_START = "com.wangzan101.mika.calls.START_STANDBY"
         private const val EXTRA_REQUEST_ID = "standby_start_id"
-        private const val NOTIFICATION_ID = 90_118
+        internal const val NOTIFICATION_ID = 90_118
         private const val STANDBY_SETTINGS_REQUEST_CODE = 90_120
 
         /** Opens the phone page; when standby is blocked, the existing standby checklist (FlashPhone v1.1.15). */

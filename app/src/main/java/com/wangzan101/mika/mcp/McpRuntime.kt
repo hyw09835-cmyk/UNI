@@ -1,5 +1,6 @@
 package com.wangzan101.mika.mcp
 
+import com.wangzan101.mika.diag.MikaLog
 import com.wangzan101.mika.core.mcp.McpRpc
 import android.content.Context
 import android.content.Intent
@@ -9,8 +10,10 @@ import com.wangzan101.mika.core.remote.RemoteAccess
 import com.wangzan101.mika.core.remote.RemoteActivity
 import com.wangzan101.mika.core.remote.RemoteHost
 import com.wangzan101.mika.core.remote.RemoteEndpoints
+import com.wangzan101.mika.core.remote.RemoteTaskLog
 import com.wangzan101.mika.core.remote.RelayClient
 import com.wangzan101.mika.core.remote.RelayGateway
+import com.wangzan101.mika.core.workspace.AtomicFiles
 import com.wangzan101.mika.settings.RelaySettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,8 +60,19 @@ class McpRuntime(
     @Volatile private var host: RemoteHost? = null
     private var hostListen = McpModes.Listen.Off
     private val records: RunExportSource? = (tasks as? RemoteTaskHub)?.let { hub -> RemoteRunExport(hub) { RunStore(context) } }
+    /** 远程任务记录:电脑开的每个任务一条,「电脑连接」页里看。 */
+    val taskLog = RemoteTaskLog(File(context.filesDir, RemoteTaskLog.FILE))
     private val endpoints = RemoteEndpoints(tasks, BuildConfig.VERSION_NAME, device = device.access, history = history, records = records, calls = calls, companion = companion,
-        paused = com.wangzan101.mika.settings.MikaPause.get(context))
+        paused = com.wangzan101.mika.settings.MikaPause.get(context), log = taskLog,
+        // 小应用的工具:每次请求现取端口,取不到也只是没有这些工具
+        miniapps = {
+            runCatching { com.wangzan101.mika.miniapp.MiniApps.get(context).port }
+                .onFailure { MikaLog.w("McpRuntime", "mini apps unavailable over MCP", it) }.getOrNull()
+        },
+        // 电脑交来的 .mikaapp 和导入页走同一条路（清绑定、保存器的检查和试跑、带的数据照样核对后拷进去），来源记导入
+        miniappInstall = { content ->
+            com.wangzan101.mika.miniapp.MiniAppTransfer.install(context, content, com.wangzan101.mika.core.miniapp.AppOrigin.Imported)
+        })
     private val relayAccess = RemoteAccess(token = { if (relaySettings.config.value.enabled) settings.token() else null })
     // 经网关来的请求要另开「允许经网关唤醒和解锁」才看得到屏幕能力;手机上的远程亮屏与解锁许可照样要开。
     private val relay = RelayClient(CoroutineScope(SupervisorJob() + Dispatchers.IO), { req ->
@@ -67,6 +81,9 @@ class McpRuntime(
     private val relayNetwork = RelayNetwork(context, relay::networkChanged)
     val relayState get() = relay.state
     private val active get() = listen() != McpModes.Listen.Off || relaySettings.config.value.enabled
+
+    /** 记录里那条任务对应的运行编号(有运行记录才有),用来打开运行过程。 */
+    fun runIdFor(taskId: String): String? = runCatching { (tasks as? RemoteTaskHub)?.rememberedRunId(taskId) }.getOrNull()
 
     /** 最近连过的客户端和最后一次请求;没在监听时为空。 */
     val activity: RemoteActivity get() = if (active) endpoints.activity.value else RemoteActivity()
@@ -128,13 +145,13 @@ class McpRuntime(
 
     /**
      * 有一种开着就把服务起来(已经在跑就让它按开关重新对一遍)。从后台起前台服务可能被系统拒绝,这时记成没开起来,
-     * 等下次打开 Mika 的界面再起。
+     * 等下次打开 UNI 的界面再起。
      */
     fun ensureRunning() {
         if (!active || com.wangzan101.mika.settings.FeatureFlags.get(context).quitRequested()) return
         runCatching { context.startForegroundService(Intent(context, McpService::class.java)) }
             .onFailure { e ->
-                Log.w(TAG, "could not start computer access service", e)
+                MikaLog.w(TAG, "could not start computer access service", e)
                 _state.value = McpServerState.Failed(e.message ?: e::class.simpleName.orEmpty())
             }
     }
@@ -150,7 +167,7 @@ class McpRuntime(
         if (host != null && (hostListen != want || host!!.boundPort != settings.port)) stopListener()
         if (want == McpModes.Listen.Off) _state.value = McpServerState.Off
         val ok = want != McpModes.Listen.Off && (host != null || startServer(want))
-        if (ok && usb.enabled.value) runCatching { usb.publish(host!!.boundPort) }.onFailure { Log.w(TAG, "cannot write USB connection info", it) }
+        if (ok && usb.enabled.value) runCatching { usb.publish(host!!.boundPort) }.onFailure { MikaLog.w(TAG, "cannot write USB connection info", it) }
         else usb.unpublish()
         val remoteOn = relaySettings.config.value.enabled
         if (remoteOn) {
@@ -164,7 +181,7 @@ class McpRuntime(
     private fun startServer(want: McpModes.Listen): Boolean {
         val network = want == McpModes.Listen.PrivateNetworks
         val h = RemoteHost(tasks, { if (settings.enabled.value) settings.token() else null }, settings.port, allowAllInterfaces = network,
-            serverVersion = BuildConfig.VERSION_NAME, onError = { Log.w(TAG, "computer access server error", it) },
+            serverVersion = BuildConfig.VERSION_NAME, onError = { MikaLog.w(TAG, "computer access server error", it) },
             loopbackToken = usb::token, device = device.access, endpoints = endpoints)
         return try {
             h.start()
@@ -173,7 +190,7 @@ class McpRuntime(
             _state.value = McpServerState.Listening(h.boundPort)
             true
         } catch (e: Exception) {
-            Log.w(TAG, "could not listen on port ${settings.port}", e)
+            MikaLog.w(TAG, "could not listen on port ${settings.port}", e)
             _state.value = McpServerState.Failed(e.message ?: e::class.simpleName.orEmpty())
             false
         }
@@ -204,12 +221,7 @@ class McpRuntime(
             onAction = McpModes.ACTION_USB_ON, offAction = McpModes.ACTION_USB_OFF, port = settings.port,
         )
         if (runCatching { f.readText() }.getOrNull() == text) return
-        val tmp = File(dir, f.name + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(f)) {
-            f.delete()
-            check(tmp.renameTo(f)) { "rename failed" }
-        }
+        check(AtomicFiles.write(f, text, durable = false, move = AtomicFiles.Move.Rename, fallback = AtomicFiles.Fallback.DeleteAndRetry)) { "rename failed" }
     }
 
     /** 电脑上要跑的那条命令(设置页显示的就是它)。 */
@@ -226,7 +238,7 @@ class McpRuntime(
         private const val TAG = "MikaMcp"
 
         /** 主用户的外部存储在 shell 里也叫 /sdcard;给人看的命令用短写法(和「用电脑启动」的脚本一样)。 */
-        private fun shortPath(path: String) = HelperHandoff.usbCommand(path).removePrefix("adb shell sh ")
+        private fun shortPath(path: String) = HelperHandoff.usbScriptCommand(path).removePrefix("adb shell sh ")
 
         /** 电脑能连的地址:开着的网卡上的局域网、私有组网 IPv4 地址。 */
         fun addresses(): List<String> = runCatching {

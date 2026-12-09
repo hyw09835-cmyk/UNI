@@ -1,5 +1,6 @@
 package com.wangzan101.mika.core.model
 
+import com.wangzan101.mika.core.net.jsonObjectOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -18,7 +19,7 @@ object ModelJson {
         while (from >= 0) {
             val end = balancedEnd(text, from)
             if (end > from) {
-                val obj = try { lenient.parseToJsonElement(text.substring(from, end + 1)) as? JsonObject } catch (e: Exception) { null }
+                val obj = lenient.jsonObjectOrNull(text.substring(from, end + 1))
                 if (obj != null) return obj
             }
             from = text.indexOf('{', from + 1)
@@ -74,8 +75,8 @@ object ModelJson {
         val first = model.complete(system, messages, emptyList())
         val firstText = first.parts.filterIsInstance<Part.Text>().joinToString("") { it.text }
         parse(firstText)?.let { return it }
-        val retry = messages + Message(Role.Assistant, listOf(Part.Text(firstText.ifBlank { "(空)" })), Author.Mika) +
-            Message(Role.User, listOf(Part.Text(JSON_ONLY)), Author.Mika)
+        val retry = messages + Message(Role.Assistant, listOf(Part.Text(firstText.ifBlank { "(空)" })), Author.UNI) +
+            Message(Role.User, listOf(Part.Text(JSON_ONLY)), Author.UNI)
         val second = model.complete(system, retry, emptyList())
         return parse(second.parts.filterIsInstance<Part.Text>().joinToString("") { it.text })
     }

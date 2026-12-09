@@ -34,7 +34,6 @@
     <string name="ok_got_it">확인</string>
     <string name="cancel">취소</string>
     <string name="model_reasoning_title">추론 강도 · %1$s</string>
-    <string name="model_reasoning_value">추론 강도: %1$s</string>
     <string name="model_reasoning_note">강도를 높이면 어려운 작업에 도움이 되지만 시간이 더 걸리고 토큰도 더 쓸 수 있어요. 기본값은 제공업체가 정해요.</string>
     <string name="model_reasoning_unknown">이 제공업체가 사용 가능한 단계를 알려 주지 않았어요. 지원하지 않는 단계를 고르면 작업이 실패할 수 있어요. 그럴 땐 기본값을 선택하세요.</string>
     <string name="model_reasoning_unavailable">제공업체가 저장된 단계를 더 이상 지원하지 않아요. 기본값이나 다른 단계를 선택하세요.</string>
@@ -50,7 +49,7 @@
     <string name="speech_doubao_provider">Volcengine · 음성 인식</string>
     <string name="speech_doubao_model">Doubao 스트리밍 음성 인식 2.0</string>
     <string name="speech_doubao_note">Volcengine · 전용 인증 정보</string>
-    <string name="speech_doubao_missing">설정 › 모델 › 음성 텍스트 변환에서 Doubao 음성 인증 정보를 설정해 주세요.</string>
+    <string name="speech_doubao_missing">설정 › 모델 › 음성 입력에서 Doubao 음성 인증 정보를 설정해 주세요.</string>
     <string name="speech_doubao_new">새 콘솔</string>
     <string name="speech_doubao_legacy">이전 콘솔</string>
     <string name="speech_doubao_enter_app">음성 앱 App ID</string>
@@ -86,7 +85,7 @@
     <string name="speech_bailian_model_label">모델</string>
     <string name="speech_bailian_other_model">기타</string>
     <string name="speech_bailian_privacy">저장할 때 이 키로 한 번 연결해 확인합니다(음성은 보내지 않음). 길게 눌러 말하는 동안 음성은 Alibaba Cloud로 전송되며 시간에 따라 요금이 부과됩니다. 키는 이 휴대폰에 암호화되어 저장됩니다.</string>
-    <string name="speech_bailian_missing">설정 › 모델 › 음성 텍스트 변환에서 Bailian API 키를 설정해 주세요.</string>
+    <string name="speech_bailian_missing">설정 › 모델 › 음성 입력에서 Bailian API 키를 설정해 주세요.</string>
     <string name="speech_bailian_remove">저장된 API 키 삭제</string>
     <string name="speech_live_save">연결하고 사용</string>
     <string name="speech_live_testing">연결 중…</string>
@@ -151,6 +150,10 @@
     <string name="drawer_project_delete_title">이 프로젝트를 삭제할까요?</string>
     <string name="drawer_project_delete_body">"%1$s"의 모든 대화와 공유 작업 공간 파일이 삭제되며 복구할 수 없습니다.</string>
     <string name="drawer_project_actions">프로젝트 작업</string>
+    <string name="drawer_project_env">환경 변수</string>
+    <string name="drawer_project_env_title">환경 변수 · %1$s</string>
+    <string name="drawer_project_env_hint">한 줄에 하나씩 이름=값 형식으로 적습니다. 이 프로젝트에서 실행되는 모든 명령(채팅에서 시작한 작업과 하위 작업 포함)에 전달됩니다. 이 휴대폰에 암호화되어 저장됩니다.</string>
+    <string name="drawer_project_env_invalid">%1$s번째 줄이 올바르지 않습니다: 이름=값 형식이어야 하며, 이름에는 영문자·숫자·_만 쓸 수 있고 PATH, HOME, 프록시 등 기본 이름은 쓸 수 없습니다.</string>
     <string name="chat_project_shared">프로젝트</string>
     <string name="desk_report_line">%1$s: %2$s</string>
     <string name="desk_report_started">시작했어요</string>
@@ -161,6 +164,6 @@
     <string name="desk_report_succeeded">완료: %1$s</string>
     <string name="desk_report_failed">하지 못했어요: %1$s</string>
     <string name="desk_report_cancelled">취소됨</string>
-    <string name="desk_task_not_started">작업을 시작하지 못했어요. Mika를 열고 다시 시도해 주세요.</string>
+    <string name="desk_task_not_started">작업을 시작하지 못했어요. UNI를 열고 다시 시도해 주세요.</string>
     <string name="sheet_no_matches">일치하는 항목이 없습니다</string>
 </resources>

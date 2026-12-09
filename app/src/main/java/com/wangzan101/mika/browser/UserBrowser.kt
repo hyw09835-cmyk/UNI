@@ -18,8 +18,10 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewDatabase
+import com.wangzan101.mika.cap.web.DataUrl
 import com.wangzan101.mika.cap.web.LoginProbe
 import com.wangzan101.mika.cap.web.LoginState
+import com.wangzan101.mika.cap.web.PageScript
 import com.wangzan101.mika.cap.web.SiteRegistry
 import com.wangzan101.mika.cap.web.WebSites
 import com.wangzan101.mika.cap.web.WebTab
@@ -27,19 +29,27 @@ import com.wangzan101.mika.core.cap.web.ExternalLink
 import com.wangzan101.mika.core.cap.web.WebUrlPolicy
 import com.wangzan101.mika.core.screen.uistate.PageDialog
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.IdentityHashMap
 import java.util.UUID
 
 /**
- * 浏览器页此刻打开的网页。[desktop]:标签此刻用的是电脑版网页;[loginFor]:这次是「给 Mika 登录」,为要登录的网站
- * (照 Mika 办事时的身份打开,见 [BrowserIdentity]),平常浏览为 null。
+ * 浏览器页此刻打开的网页。[desktop]:标签此刻用的是电脑版网页;[loginFor]:这次是「给 UNI 登录」,为要登录的网站
+ * (照 UNI 办事时的身份打开,见 [BrowserIdentity]),平常浏览为 null。
  */
 data class BrowserPage(
     val url: String,
@@ -73,8 +83,8 @@ internal fun findMatchIndex(active: Int, matches: Int): Int =
 
 /**
  * 用户自己用的浏览器(侧栏「浏览器」):一个看得见的 [WebTab],和 Agent 的标签同一个网页配置(Cookie、网页存储)。
- * 在这里登录了,Mika 办事时也是登录的。用哪一版网页由 [BrowserIdentity] 定:平常默认手机版、按网站可换成电脑版
- * (记在 [modes]),「给 Mika 登录」时照 Mika 办事时的那一版;规则只装在这个标签上(WebDevtools.setModePolicy),
+ * 在这里登录了,UNI 办事时也是登录的。用哪一版网页由 [BrowserIdentity] 定:平常默认手机版、按网站可换成电脑版
+ * (记在 [modes]),「给 UNI 登录」时照 UNI 办事时的那一版;规则只装在这个标签上(WebDevtools.setModePolicy),
  * Agent 的标签不受影响。
  *
  * 不进任何任务的标签池,也不走 [com.wangzan101.mika.cap.web.WebHandover] 的那一次接管:Agent 的标签、接管照常进行,互不影响。
@@ -82,7 +92,7 @@ internal fun findMatchIndex(active: Int, matches: Int): Int =
  * 视图挂在哪一处、哪一处走了才关网页,见 [PageHosts]。
  * WebView 的环境是 [MutableContextWrapper]:挂到界面上时换成那个 Activity(下拉框、长按菜单要它),摘下时换回 App。
  * 页面打开前过一遍 [WebUrlPolicy.checkNavigable];访问过的页面记进 [recent];页面停下来后看一眼登录状态,记进站点登记表。
- * 用户在页面上问 Mika 时,看着的这一页借给那个对话的任务当当前网页标签(见 [loans]):页面开关弹窗时借的跟着换,
+ * 用户在页面上问 UNI 时,看着的这一页借给那个对话的任务当当前网页标签(见 [loans]):页面开关弹窗时借的跟着换,
  * 关掉页面时交给任务接着用、不销毁;用户亲手摸页面([userTouched])时告诉借着它的任务。
  * 只在主线程调用。
  */
@@ -116,10 +126,16 @@ class UserBrowser private constructor(private val app: Context) {
     /** 页面弹出的窗口开着时([tab] 是弹窗),打开它的那一页;没有弹窗为 null。 */
     private var opener: WebTab? = null
     private val hosts = PageHosts<ViewGroup, Context>()
-    /** 每个标签各自的「给 Mika 登录」网站;平常浏览为 null。 */
+    /** 每个标签各自的「给 UNI 登录」网站;平常浏览为 null。 */
     private val loginFor = HashMap<WebTab, String?>()
     /** 每个标签各自的登录探测任务。 */
     private val probes = HashMap<WebTab, Runnable>()
+    /** 每个标签此刻还没做完的本地(blob:、data:)下载;标签关掉、换掉、交给任务时一起取消。 */
+    private val localDownloads = IdentityHashMap<WebTab, MutableSet<Job>>()
+    /** 每个标签读 blob:、取下载名用的页面脚本(只装下载要用的部分);标签建好时就注册,第一页起在。 */
+    private val scripts = IdentityHashMap<WebTab, PageScript>()
+    /** 同时在读的本地下载至多这么多个:每个最多在内存里过一遍 [PageDownloads.MAX_BYTES],不一起拉满。 */
+    private val localSlots = Semaphore(LOCAL_DOWNLOAD_SLOTS)
 
     private val _page = MutableStateFlow<BrowserPage?>(null)
     /** 为 null 时没有打开的网页(显示起始页)。 */
@@ -220,12 +236,12 @@ class UserBrowser private constructor(private val app: Context) {
         return null
     }
 
-    /** 打开常用网站:还没登录的走「给 Mika 登录」,照 Mika 办事时的那一版打开。 */
+    /** 打开常用网站:还没登录的走「给 UNI 登录」,照 UNI 办事时的那一版打开。 */
     fun openFavorite(site: FavoriteSite): String? =
         load("https://${site.host}/", site.host.takeIf { BrowserIdentity.loginFlow(site) })
 
     /**
-     * 当前网站换成电脑版([desktop])或换回手机版,记住,下次也这样;不再算「给 Mika 登录」。
+     * 当前网站换成电脑版([desktop])或换回手机版,记住,下次也这样;不再算「给 UNI 登录」。
      * 按新的版本重新打开当前页。
      */
     fun setDesktop(desktop: Boolean) {
@@ -237,11 +253,11 @@ class UserBrowser private constructor(private val app: Context) {
         navigate(t, url)
     }
 
-    /** 「给 Mika 登录」此刻要登录的网站;平常浏览为 null。只在主线程调用。 */
+    /** 「给 UNI 登录」此刻要登录的网站;平常浏览为 null。只在主线程调用。 */
     fun loginHost(): String? = tab?.let { loginFor[it] }
 
     /**
-     * 「给 Mika 登录」里点了「登录好了」:看一眼页面。看出还没登录时提示一句;看出已登录、或看不出来(信用户的话)时
+     * 「给 UNI 登录」里点了「登录好了」:看一眼页面。看出还没登录时提示一句;看出已登录、或看不出来(信用户的话)时
      * 把这个网站记成已登录,回到起始页。页面还在加载等看不了时,等 [CONFIRM_WAIT_MS] 后按看不出来算。
      */
     fun confirmLogin() {
@@ -320,11 +336,13 @@ class UserBrowser private constructor(private val app: Context) {
         loginFor.clear()
         opener = null
         tab?.takeIf { it !in openTabs }?.let { popup ->
+            release(popup)
             if (!loans.closing(popup)) popup.destroy() else handedOff(popup)
         }
         val all = openTabs.toList()
         openTabs.clear()
         all.forEach { t ->
+            release(t)
             if (!loans.closing(t)) t.destroy() else handedOff(t)
         }
         loans.withdraw()
@@ -357,6 +375,7 @@ class UserBrowser private constructor(private val app: Context) {
             openTabs.remove(prev)
             loginFor.remove(prev)
             probes.remove(prev)?.let(main::removeCallbacks)
+            release(prev)
             handedOff(prev)
         }
         tab = target
@@ -374,6 +393,7 @@ class UserBrowser private constructor(private val app: Context) {
         openTabs.removeAt(index)
         loginFor.remove(t)
         probes.remove(t)?.let(main::removeCallbacks)
+        release(t)
         // 只借出/看着的标签才走借出逻辑;关后台标签不该把当前页答应借出的那份作废
         val handed = if (t === tab || loans.current?.tab === t) loans.closing(t) else false
         if (!handed) t.destroy() else handedOff(t)
@@ -479,7 +499,7 @@ class UserBrowser private constructor(private val app: Context) {
 
     // ---------- 清除浏览数据 ----------
 
-    /** 清掉选中的浏览数据。网站数据会退出所有网站,包括 Mika 办事时用的那些。 */
+    /** 清掉选中的浏览数据。网站数据会退出所有网站,包括 UNI 办事时用的那些。 */
     fun clearBrowsingData(history: Boolean, siteData: Boolean, cache: Boolean) {
         if (history) recent.clear()
         if (siteData) {
@@ -505,9 +525,9 @@ class UserBrowser private constructor(private val app: Context) {
         Log.i(TAG, "browser page ${t.id} handed to the task that borrowed it")
     }
 
-    // ---------- 在这一页上问 Mika ----------
+    // ---------- 在这一页上问 UNI ----------
 
-    /** 此刻看着的这一页(给 Mika 的说明用);没有打开的网页为 null。 */
+    /** 此刻看着的这一页(给 UNI 的说明用);没有打开的网页为 null。 */
     fun pageInfo(): com.wangzan101.mika.core.agent.AttachedPage.Page? {
         val url = currentUrl()?.takeIf { it.startsWith("http") } ?: return null
         val title = tab?.view?.title?.takeIf { it != url }.orEmpty().ifEmpty { _page.value?.title.orEmpty() }
@@ -530,7 +550,7 @@ class UserBrowser private constructor(private val app: Context) {
     fun claim(conversationId: String, runKey: String): PageLoans.Loan<WebTab>? =
         loans.claim(conversationId, runKey, tab?.takeIf { !it.destroyed && !it.crashed })
 
-    /** 用户亲手摸了看着的页面(真实的触摸,不是 Mika 自己发的输入)。 */
+    /** 用户亲手摸了看着的页面(真实的触摸,不是 UNI 自己发的输入)。 */
     fun userTouched() {
         tab?.let(loans::touched)
     }
@@ -609,7 +629,7 @@ class UserBrowser private constructor(private val app: Context) {
         // 用户亲手看、亲手点:电脑版也不定死缩放,能双指放大
         t.devtools.setHandOperated(t)
         t.devtools.setModePolicy(t) { host ->
-            BrowserIdentity.mobile(loginForMika = loginFor[t] != null, agentMobile = t.devtools.agentWantsMobile(host), userDesktop = modes.isDesktop(host))
+            BrowserIdentity.mobile(loginForUNI = loginFor[t] != null, agentMobile = t.devtools.agentWantsMobile(host), userDesktop = modes.isDesktop(host))
         }
         t.view.setFindListener { active, matches, _ ->
             if (t === tab) {
@@ -621,6 +641,7 @@ class UserBrowser private constructor(private val app: Context) {
             }
         }
         t.listener = listener
+        scripts[t] = PageScript(t, downloadsOnly = true).also { it.registerDocumentStart() }
     }
 
     private fun refresh() {
@@ -641,6 +662,10 @@ class UserBrowser private constructor(private val app: Context) {
             if (tab === this@UserBrowser.tab) refresh()
         }
 
+        /** 主文档开始换页:这一页上还没读完的 blob:/data: 下载不必再接着读。 */
+        override fun onNavigationStarted(tab: WebTab) {
+            cancelLocalDownloads(tab)
+        }
         override fun onPageFinished(tab: WebTab) {
             publishTabs()
             val url = tab.view.url ?: return
@@ -726,10 +751,47 @@ class UserBrowser private constructor(private val app: Context) {
             if (tab === this@UserBrowser.tab) _notice.value = tr(R.string.browser_blocked_app_link)
         }
 
+        /** 页面自己触发的下载:http(s) 交给系统下载(或带 Cookie 由应用下载);blob: 让页面读出;data: 直接解。 */
         override fun onDownload(tab: WebTab, url: String, userAgent: String, contentDisposition: String?, mime: String?) {
+            // 协议名大小写统一后再分流:判类型、判 Cookie、交给系统下载用同一个地址
+            val target = PageDownloads.normalized(url)
+            val kind = PageDownloads.kind(target) ?: run {
+                if (tab === this@UserBrowser.tab) _notice.value = tr(R.string.browser_download_failed_start)
+                return
+            }
+            // 本地读取先挂上再放协程跑,挂完才可能被取消:免得刚记上就已经结束、留下一条没用的记录
+            val job = if (kind == PageDownloads.Kind.WEB) null else {
+                scope.launch(start = CoroutineStart.LAZY) {
+                    localSlots.withPermit {
+                        val saved = try {
+                            localSave(tab, kind, target, contentDisposition, mime)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "download failed", e)
+                            PageDownloads.LocalSave(null)
+                        }
+                        noticeFor(tab, saved)
+                    }
+                }.also { localDownloads.getOrPut(tab) { mutableSetOf() }.add(it) }
+            }
+            if (job != null) {
+                job.invokeOnCompletion {
+                    main.post { settled(tab, job) }
+                }
+                job.start()
+                return
+            }
             scope.launch {
-                val name = withContext(Dispatchers.IO) { downloads.enqueue(url, userAgent, contentDisposition, mime) }
-                _notice.value = if (name != null) tr(R.string.browser_download_started, name) else tr(R.string.browser_download_failed_start)
+                val saved = try {
+                    PageDownloads.LocalSave(withContext(Dispatchers.IO) { downloads.enqueue(target, userAgent, contentDisposition, mime) })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "download failed", e)
+                    PageDownloads.LocalSave(null)
+                }
+                noticeFor(tab, saved)
             }
         }
 
@@ -770,6 +832,56 @@ class UserBrowser private constructor(private val app: Context) {
         }
     }
 
+    /**
+     * 读一个本地(blob:、data:)下载并保存;标签在这期间关掉、换了主文档或交给任务时,
+     * 等到读的这一步回来发现标签已作废,就不保存(取消已由 [cancelLocalDownloads] 发出)。
+     */
+    private suspend fun localSave(
+        tab: WebTab, kind: PageDownloads.Kind, url: String, contentDisposition: String?, mime: String?,
+    ): PageDownloads.LocalSave = coroutineScope {
+        val script = scripts[tab] ?: return@coroutineScope PageDownloads.LocalSave(null)
+        // blob: 先开始读、同时取名:不为取名耽搁读取
+        val read = if (kind == PageDownloads.Kind.BLOB) async { script.readBlob(url, PageDownloads.MAX_BYTES) } else null
+        val pageName = script.downloadName(url)
+        if (tab.destroyed || tab.crashed) return@coroutineScope PageDownloads.LocalSave(null).also { read?.cancel() }
+        when (kind) {
+            PageDownloads.Kind.DATA -> downloads.saveDataUrl(url, contentDisposition, pageName)
+            PageDownloads.Kind.BLOB -> when (val r = read!!.await()) {
+                is PageScript.Blob.Ok -> downloads.saveBytes(r.bytes, contentDisposition, pageName, r.mime ?: mime)
+                is PageScript.Blob.Failed -> PageDownloads.LocalSave(null, tooLarge = r.error == DataUrl.TOO_LARGE)
+            }
+            PageDownloads.Kind.WEB -> PageDownloads.LocalSave(null)
+        }
+    }
+
+    /** 提示只落在发起下载的那个标签还看着的时候,免得串到别的标签上。 */
+    private fun noticeFor(tab: WebTab, saved: PageDownloads.LocalSave) {
+        if (tab !== this.tab) return
+        _notice.value = when {
+            saved.name != null -> tr(R.string.browser_download_started, saved.name)
+            saved.tooLarge -> tr(R.string.browser_download_too_large)
+            else -> tr(R.string.browser_download_failed_start)
+        }
+    }
+
+    /** 本地下载结束(完成、失败或被取消)后去掉它在 [tab] 名下的记录。 */
+    private fun settled(tab: WebTab, job: Job) {
+        val jobs = localDownloads[tab] ?: return
+        jobs -= job
+        if (jobs.isEmpty()) localDownloads.remove(tab)
+    }
+
+    /** 标签关掉、换了主文档或交给任务时:取消它还没做完的本地读取,别在后台白读、也别再保存。 */
+    private fun cancelLocalDownloads(t: WebTab) {
+        localDownloads.remove(t)?.forEach { it.cancel() }
+    }
+
+    /** 标签不再归这里(关掉、交给任务):取消本地下载,丢掉它的页面脚本。 */
+    private fun release(t: WebTab) {
+        cancelLocalDownloads(t)
+        scripts.remove(t)
+    }
+
     /** 关掉弹出的窗口,回到打开它的那一页;没有弹窗时返回 false。 */
     private fun closePopup(): Boolean {
         val o = opener ?: return false
@@ -780,6 +892,7 @@ class UserBrowser private constructor(private val app: Context) {
         tab?.let { popup ->
             loginFor.remove(popup)
             probes.remove(popup)?.let(main::removeCallbacks)
+            release(popup)
             loans.swapped(popup, o)
             popup.destroy()
         }
@@ -812,7 +925,7 @@ class UserBrowser private constructor(private val app: Context) {
                     state == LoginState.SignedIn -> sites.markLoggedIn(host)
                     else -> Unit
                 }
-                // 「给 Mika 登录」时自己看出登录好了:告诉用户一声(横幅随登录状态收起)
+                // 「给 UNI 登录」时自己看出登录好了:告诉用户一声(横幅随登录状态收起)
                 if (login != null && !wasIn && state == LoginState.SignedIn && BrowserFavorites.siteKey(host) == BrowserFavorites.siteKey(login)) {
                     _notice.value = LOGGED_IN_NOTICE
                 }
@@ -842,6 +955,8 @@ class UserBrowser private constructor(private val app: Context) {
         private const val PROBE_DELAY_MS = 1_500L
         private const val PROBE_RETRIES = 3
         private const val CONFIRM_WAIT_MS = 2_500L
+        /** 同时读几个本地下载(见 [localSlots])。 */
+        private const val LOCAL_DOWNLOAD_SLOTS = 2
         /** 收下的网站图标至少这么大,存的时候至多这么大(像素)。 */
         private const val MIN_ICON_PX = 16
         private const val MAX_ICON_PX = 128

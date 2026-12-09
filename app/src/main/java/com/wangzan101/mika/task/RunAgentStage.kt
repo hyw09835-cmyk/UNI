@@ -1,5 +1,7 @@
 package com.wangzan101.mika.task
 
+import com.wangzan101.mika.core.agent.RetryingChatModel
+import com.wangzan101.mika.diag.MikaLog
 import android.os.Build
 import android.util.Log
 import android.view.Display
@@ -68,14 +70,23 @@ internal suspend fun TaskRun.assembleAgent(a: RunAssembly, m: RunModels, ph: Run
     val tools = t.tools
     // 主动能力从通知里攒下、够格带进任务的那一段:只给用户在手机上发起的任务(不给定时、渠道、电脑交来的,也不给条件检查和子任务);
     // 主动能力没开时不去碰它(连对象都不建)
-    val observed = if (provenance.origin == RunOrigin.Ui && !conditionCheck && FeatureFlags.get(service).proactive()) {
+    val observed = if (OriginCapabilities.of(provenance.origin).notices && !conditionCheck && FeatureFlags.get(service).proactive()) {
         try {
             (service.application as MikaApp).proactive.observedForTasks()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "could not read what was gathered from notifications: ${e.javaClass.simpleName}")
+            MikaLog.w(TAG, "could not read what was gathered from notifications: ${e.javaClass.simpleName}")
             null
+        }
+    } else null
+
+    // 开局的小应用索引(设计稿 §10.2):用户在场的来源列全部、数据来源的 Run 只列它自己那个;绑定了小应用的对话后面接它的名片。
+    // 定时、条件检查不给(子任务的循环在 RunToolStage 里另建,也不给);读不出来就当没有,不挡任务
+    val miniAppIndex = if (com.wangzan101.mika.miniapp.MiniApps.indexWanted(provenance.origin, runSpec.miniappScope, conditionCheck)) {
+        withContext(Dispatchers.IO) {
+            runCatching { com.wangzan101.mika.miniapp.MiniApps.get(service).index(goal, conversationId, runSpec.miniappScope) }
+                .onFailure { MikaLog.w(TAG, "could not build the mini app index", it) }.getOrNull()
         }
     } else null
 
@@ -88,13 +99,16 @@ internal suspend fun TaskRun.assembleAgent(a: RunAssembly, m: RunModels, ph: Run
         promptTransform = { promptHook.transform(it) },
         // 助手断开、被挪走只在这一步用的是手机时才查
         gate = { w ->
+            // 记下任务要动屏幕了:之后 UNI 屏上冒出来的 App 才算任务打开的(见 AndroidScreen.openedByUser)
+            phone?.screen?.agentActAt = android.os.SystemClock.uptimeMillis()
             if (phoneScreen.acquired && dispatcher?.surface != WEB) phone?.screen?.let { phoneRuntime.awaitUserPick(it, taskGate, w) }
             // 等关卡期间发生过锁屏周期:按旧屏幕准备好的动作作废,执行入口换成说明结果喂回模型
             if (taskGate.pass({ phoneScreen.acquired && dispatcher?.surface != WEB }, w))
                 throw com.wangzan101.mika.core.safety.gate.ScreenRecoveryRequired()
         }, knowledge = knowledge, screenMaps = memoryRuntime.screenMaps(), sink = sink, trace = trace, installedApps = { apps },
-        // 选渠道用的事实:装了哪些 App、在 Mika 里登录过哪些网站、有没有内置浏览器
-        channelFacts = {
+        appKinds = com.wangzan101.mika.cap.phone.SystemAppKinds(service),
+        // 选渠道用的事实:装了哪些 App、在 UNI 里登录过哪些网站、有没有内置浏览器(不是主人在说话时不给)
+        channelFacts = if (guest) null else suspend {
             val registry = WebSites.registry(service)
             ChannelFacts(
                 installed = apps.map { it.first }.toSet(),
@@ -113,6 +127,7 @@ internal suspend fun TaskRun.assembleAgent(a: RunAssembly, m: RunModels, ph: Run
         autonomous = runApproval.startedAutonomous,
         observed = observed,
         deskNote = brief,
+        miniapps = miniAppIndex,
         confirmTimeoutMs = TaskService.CONFIRM_TIMEOUT_MS,
         selfPackage = service.packageName,
         flags = speed,
@@ -127,7 +142,7 @@ internal suspend fun TaskRun.assembleAgent(a: RunAssembly, m: RunModels, ph: Run
         } else null,
         skills = catalog,
         memory = memory,
-        interaction = service.interaction(conversationId, channelPeer),
+        interaction = service.interaction(conversationId, channelPeer, key),
         profileSnapshot = profileSnapshot,
         streamReplies = true,
         stages = chipStages.takeIf { Build.VERSION.SDK_INT >= 36 && provenance.origin == RunOrigin.Ui },
@@ -139,7 +154,10 @@ internal suspend fun TaskRun.assembleAgent(a: RunAssembly, m: RunModels, ph: Run
     loop = agent
     liveFeed = agent.events.subscribe(liveEvents)
     mcpExternalId?.let { mcpEvents = (service.application as MikaApp).remoteTasks.attach(it, agent.events) }
-    kit = LearnKit(switches, memory, utterances, tools, agent, catalog, knowledge, model, light, runStore, agent.flags.replay, priorTurns)
+    // 收尾和学习都是主循环之外的一次性调用:带上各自的备援链和重试
+    kit = LearnKit(switches, memory, utterances, tools, agent, catalog, knowledge,
+        RetryingChatModel(listOf(model) + m.mainFallbacks), light?.let { RetryingChatModel(listOf(it) + lightFallbacks) },
+        runStore, agent.flags.replay, priorTurns)
     return agent
 }
 
@@ -166,7 +184,7 @@ internal suspend fun TaskRun.assembleTakeover(a: RunAssembly, agent: AgentLoop, 
             // 交出去的若是目标 App,按目标所属的那份算;别的按本来那份
             val user = p.screen.target.value?.takeIf { it.packageName == packageName }?.let { phoneRuntime.copyUser(it.userId) }
             if (on) {
-                if (!p.audio.release(packageName, user)) Log.w(TAG, "could not restore sound of $packageName for takeover")
+                if (!p.audio.release(packageName, user)) MikaLog.w(TAG, "could not restore sound of $packageName for takeover")
             } else {
                 p.audio.opened(packageName, user)
             }
@@ -174,12 +192,12 @@ internal suspend fun TaskRun.assembleTakeover(a: RunAssembly, agent: AgentLoop, 
         override fun unmute(packageName: String) {
             val p = phone ?: return
             val user = p.screen.target.value?.takeIf { it.packageName == packageName }?.let { phoneRuntime.copyUser(it.userId) }
-            if (!p.audio.unmute(packageName, user)) Log.w(TAG, "could not restore sound of $packageName from pip takeover")
+            if (!p.audio.unmute(packageName, user)) MikaLog.w(TAG, "could not restore sound of $packageName from pip takeover")
         }
         override fun muteAgain(packageName: String) {
             val p = phone ?: return
             val user = p.screen.target.value?.takeIf { it.packageName == packageName }?.let { phoneRuntime.copyUser(it.userId) }
-            if (!p.audio.muteAgain(packageName, user)) Log.w(TAG, "could not mute again $packageName from pip takeover")
+            if (!p.audio.muteAgain(packageName, user)) MikaLog.w(TAG, "could not mute again $packageName from pip takeover")
         }
         override fun watchInput(packageName: String) {
             counting?.cancel()
@@ -243,7 +261,7 @@ internal suspend fun TaskRun.assembleTakeover(a: RunAssembly, agent: AgentLoop, 
         }
     }
     // 别的任务的接管进出队时,本任务的接管通知要跟着换(排到最前、或后面多了一个)
-    if (parallel) side.launch { service.takeoverQueue.changes.collect { service.refreshNotifications(this@assembleTakeover) } }
+    side.launch { service.takeoverQueue.changes.collect { service.refreshNotifications(this@assembleTakeover) } }
     side.launch {
         combine(handover.stage, handover.problem) { stage, _ -> stage }.collect {
             runState._takeoverStage.value = it

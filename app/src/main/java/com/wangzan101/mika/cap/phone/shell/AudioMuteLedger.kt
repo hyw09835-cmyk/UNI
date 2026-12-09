@@ -1,9 +1,10 @@
 package com.wangzan101.mika.cap.phone.shell
 
+import com.wangzan101.mika.core.workspace.AtomicFiles
 import java.io.File
 
 /**
- * 被 Mika 静音的 App → 静音前的 PLAY_AUDIO 模式,同时落在文件里:内置助手进程在静音中被杀、
+ * 被 UNI 静音的 App → 静音前的 PLAY_AUDIO 模式,同时落在文件里:内置助手进程在静音中被杀、
  * 手机重启后,下次启动靠这份记录把声音还回去。静音时记、恢复成功后删;文件读写失败时退回只在内存里记。
  * 只有记录里的包会被恢复,别人设的值一概不碰。记录的键见 [AppAudioKey]:另一份用户里的那份单独一项。
  */
@@ -40,15 +41,19 @@ class AudioMuteLedger(private val file: File?) {
             if (modes.isEmpty()) {
                 f.delete()
             } else {
-                val tmp = File(f.parentFile, f.name + ".tmp")
-                tmp.writeText(format(modes))
-                if (!tmp.renameTo(f)) error("rename failed")
+                if (!AtomicFiles.write(f, format(modes), durable = false, move = AtomicFiles.Move.Rename)) error("rename failed")
             }
         }
     }
 
     companion object {
         private val LINE = Regex("""([A-Za-z0-9_.]+(?:@[0-9]+)?) ([a-z_]+)""")
+
+        /**
+         * 静音时写的 PLAY_AUDIO 模式。用 deny 而不是 ignore:ignore 只压声音,App 仍「在播」、仍占音频焦点,
+         * 会抢走前台 App 的声音(#483/#228);deny 让它的音频起不来。测试按这个值核对,不另写字面量。
+         */
+        const val MUTED_MODE = "deny"
 
         /**
          * 恢复时写回的模式。原来明确是 allow/ignore/deny 等的照原样写回;没设置过(解析出 default)的写 allow:
@@ -75,7 +80,7 @@ class AudioMuteLedger(private val file: File?) {
 }
 
 /**
- * 一项静音的键。PLAY_AUDIO 按「包 + 用户」分开设:本来那份(Mika 所在用户里的)就是包名,
+ * 一项静音的键。PLAY_AUDIO 按「包 + 用户」分开设:本来那份(UNI 所在用户里的)就是包名,
  * 装在另一份用户里的那份(分身、工作资料)是「包名@用户编号」,两份各记各的原值、各自恢复。
  */
 object AppAudioKey {

@@ -19,8 +19,8 @@ android {
         applicationId = "com.wangzan101.mika"
         minSdk = 29
         targetSdk = 35
-        versionCode = 53
-        versionName = "0.1.52"
+        versionCode = 58
+        versionName = "0.1.57"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
         // 关于页版本号后的 Beta 标记;出正式版时改成 false
@@ -52,7 +52,15 @@ android {
         }
     }
     // 自带的运行环境(assets/runtime/rootfs.tar.xz,tools/sandbox/build-runtime.py 生成)已是 xz,不再压一遍
-    androidResources { noCompress += "xz" }
+    // 组件库的开发页 assets/miniapp-lib/1/test.html 留在源码里(在那个目录起本地服务器就能打开),不进 APK;
+    // 写了这一项就不再套 aapt 的缺省规则,前面几条照抄缺省(隐藏文件、版本库目录、备份文件)
+    androidResources {
+        noCompress += "xz"
+        ignoreAssetsPatterns += listOf(
+            "!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "<dir>_*", "!CVS", "!thumbs.db", "!picasa.ini", "!*~",
+            "!test.html",
+        )
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -99,6 +107,12 @@ android {
         aidl = true
         buildConfig = true
     }
+
+    // 存量问题冻结在 lint-baseline.xml,CI 只拦新增;重新生成:./gradlew :app:updateLintBaseline
+    lint {
+        baseline = file("lint-baseline.xml")
+        lintConfig = file("lint.xml")
+    }
 }
 
 kotlin {
@@ -140,8 +154,6 @@ dependencies {
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
-    // Older transitive Espresso reflects on InputManager.getInstance(), removed on newer devices.
-    androidTestImplementation(libs.androidx.test.espresso)
     debugImplementation(libs.compose.ui.test.manifest)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
@@ -150,6 +162,49 @@ dependencies {
     androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.junit)
 }
+
+// JVM 单测只在 debug 上跑:release/perf/logs 的代码与 debug 相同,各编一遍、跑一遍只是重复(裸 :app:test 还会因此内存不够)
+androidComponents {
+    beforeVariants { variant -> if (variant.buildType != "debug") variant.enableUnitTest = false }
+}
+
+// 发布包签名:assembleRelease 出包后接着用发布密钥签,并带上从旧证书(早期版本用的本机调试证书)换到发布密钥的
+// 证明 signing/mika.lineage,装着旧版的手机能直接覆盖升级。密钥和密码只放在本机 ~/.gradle/gradle.properties
+// (mikaReleaseStoreFile / mikaReleaseStorePassword / mikaReleaseKeyAlias / mikaOldStoreFile),缺了就跳过,
+// 产物仍只是 *-unsigned.apk。签好的包:outputs/apk/release/UNI-v<版本>.apk、UNI-v<版本>-arm64.apk。说明见 docs/dev/release.md
+val releaseSigning: Map<String, String?> =
+    listOf("mikaReleaseStoreFile", "mikaReleaseStorePassword", "mikaReleaseKeyAlias", "mikaOldStoreFile")
+        .associateWith { providers.gradleProperty(it).orNull }
+val signReleaseApks by tasks.registering {
+    description = "Signs the release APKs with the release key and the rotation lineage from the old certificate."
+    onlyIf { releaseSigning.values.all { it != null } }
+    val version = android.defaultConfig.versionName
+    val dir = layout.buildDirectory.dir("outputs/apk/release")
+    val lineage = file("signing/mika.lineage")
+    val apksigner = android.sdkDirectory.resolve("build-tools/${android.buildToolsVersion}/apksigner")
+    doLast {
+        val out = dir.get().asFile
+        mapOf("universal" to "UNI-v$version.apk", "arm64-v8a" to "UNI-v$version-arm64.apk").forEach { (abi, name) ->
+            val signed = out.resolve(name)
+            val process = ProcessBuilder(
+                apksigner.path, "sign",
+                // 第一个签名者是旧证书:v1/v2 签名和换钥证明都要它
+                "--ks", releaseSigning.getValue("mikaOldStoreFile"), "--ks-pass", "pass:android",
+                "--ks-key-alias", "androiddebugkey", "--key-pass", "pass:android",
+                "--next-signer", "--ks", releaseSigning.getValue("mikaReleaseStoreFile"),
+                "--ks-pass", "env:MIKA_RELEASE_STORE_PASSWORD", "--ks-key-alias", releaseSigning.getValue("mikaReleaseKeyAlias"),
+                "--lineage", lineage.path,
+                // 默认只在 Android 13+ 换用新密钥;minSdk 29 的手机都认 v3 换钥,统一从 Android 9 起用新密钥
+                "--rotation-min-sdk-version", "28",
+                "--out", signed.path, out.resolve("app-$abi-release-unsigned.apk").path,
+            ).inheritIO()
+            process.environment()["MIKA_RELEASE_STORE_PASSWORD"] = releaseSigning.getValue("mikaReleaseStorePassword")
+            check(process.start().waitFor() == 0) { "apksigner failed for $name" }
+            out.resolve("$name.idsig").delete()
+        }
+    }
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy(signReleaseApks) }
 
 // LicensesTest 读仓库的 licenses/THIRD_PARTY_NOTICES.md:让它参与测试的增量判断
 tasks.withType<Test>().configureEach {

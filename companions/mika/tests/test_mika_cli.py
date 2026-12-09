@@ -1,6 +1,8 @@
 """CLI process tests: no Android phone, model credentials or external network."""
 
+import base64
 import contextlib
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
@@ -14,6 +16,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.parse
 from unittest.mock import patch
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -312,6 +315,33 @@ else:
                 self.assertEqual(ack, body)
                 self.assertEqual([("GET", "/api/v1", None), ("POST", "/api/v1/tasks/t1/steer", {"text": text})], server.calls)
 
+    def test_device_call_and_miniapp_commands_reach_the_shared_phone_routes(self):
+        caps = {**DISCOVERY, "capabilities": ["tasks", "device_control", "calls", "miniapps"]}
+
+        def respond(method, path, body):
+            if path == "/api/v1":
+                return 200, caps, {}
+            if path == "/api/v1/calls/dial":
+                return 200, {"ok": False, "message": "busy"}, {}
+            return 200, {"ok": True}, {}
+
+        with api(respond) as server:
+            result, body = self.invoke("device", "wake", server=server)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertTrue(body["ok"])
+            result, _ = self.invoke("call", "dial", "10086", "--sim-id", "1", server=server)
+            self.assertEqual(1, result.returncode)
+            self.invoke("miniapp", "run", "notes", "add", "--params", '{"text":"hi"}', server=server)
+            sent = [(m, p, b) for m, p, b in server.calls if p != "/api/v1"]
+            self.assertEqual([("POST", "/api/v1/device/wake", {}),
+                              ("POST", "/api/v1/calls/dial", {"number": "10086", "sim_id": "1"}),
+                              ("POST", "/api/v1/miniapps/run", {"id": "notes", "action": "add",
+                                                                "params": {"text": "hi"}})], sent)
+        with api(lambda m, p, b: (200, DISCOVERY, {}) if p == "/api/v1" else None) as server:
+            result, body = self.invoke("call", "state", server=server)
+            self.assertEqual(2, result.returncode)
+            self.assertIn("calls", body["error"]["message"])
+
     def test_steer_requires_capability_and_never_falls_back_to_run(self):
         old = {**DISCOVERY, "capabilities": ["tasks"]}
         with api(lambda *_: (200, old, {})) as server:
@@ -525,7 +555,7 @@ else:
             adb, env, _, calls = self.fake_adb(server, bootstrap_exit=1)
             result, body = self.invoke("connect", "--adb", str(adb), env=env)
             self.assertEqual("adb", body["error"]["code"])
-            self.assertIn("open Mika once", body["error"]["message"])
+            self.assertIn("open UNI once", body["error"]["message"])
             self.assertFalse(any("forward" in c for c in calls()))
 
     def test_unreadable_connection_info_asks_for_unlock_and_open(self):
@@ -533,7 +563,7 @@ else:
             adb, env, _, calls = self.fake_adb(server, cat_fails=True)
             result, body = self.invoke("doctor", "--adb", str(adb), env=env)
             self.assertEqual("connection_info", body["error"]["code"])
-            self.assertIn("open Mika once", body["error"]["message"])
+            self.assertIn("open UNI once", body["error"]["message"])
             self.assertFalse(any("forward" in c for c in calls()))
 
     def test_unrunnable_adb_is_adb_unavailable(self):
@@ -698,7 +728,7 @@ else:
             self.assertEqual("screen_unavailable", body["error"]["code"])
             self.assertFalse(any("exec-out" in c for c in calls()))
 
-    # app_process on a Mika build without the entry point: the stack trace arrives on exec-out's stdout.
+    # app_process on a UNI build without the entry point: the stack trace arrives on exec-out's stdout.
     OLD_APK = ("java.lang.ClassNotFoundException: com.wangzan101.mika.shell.ScreenInspectMain\n"
                "\tat java.lang.Class.classForName(Native Method)\n"
                "\tat com.android.internal.os.RuntimeInit.main(RuntimeInit.java:355)\n")
@@ -771,7 +801,7 @@ else:
 
     def test_screen_quotes_the_apk_path_for_the_phone_shell(self):
         with api() as server:
-            apk = "/data/app/Mika's build/base.apk"
+            apk = "/data/app/UNI's build/base.apk"
             adb, env, _, calls = self.fake_adb(server, apk_path="package:" + apk)
             result, body = self.invoke("screen", "--adb", str(adb), env=env)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -816,6 +846,34 @@ else:
             self.assertEqual(EXPORT, body)
             self.assertTrue(body["partial"])
             self.assertEqual([("GET", "/api/v1", None), ("GET", "/api/v1/tasks/t1/export", None)], server.calls)
+
+    def test_export_larger_than_one_reply_is_read_in_chunks_and_reassembled(self):
+        big = {**EXPORT, "events": [{"type": "note", "text": "中" * 4000} for _ in range(400)]}  # ~4.8 MB UTF-8
+        whole = json.dumps(big, ensure_ascii=False).encode()
+        digest = hashlib.sha256(whole).hexdigest()
+        step = 512 * 1024
+        grown = {"done": False}
+
+        def respond(method, path, body):
+            if path == "/api/v1":
+                return 200, {**DISCOVERY_EXPORT, "capabilities": DISCOVERY_EXPORT["capabilities"] + ["run_export_chunks"]}, {}
+            offset = int(urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)["offset"][0])
+            sha = digest
+            if offset == step and not grown["done"]:
+                grown["done"] = True
+                sha = "0" * 64  # The run grew once mid-export: the CLI must start again.
+            part = whole[offset:offset + step]
+            following = offset + len(part) if offset + len(part) < len(whole) else None
+            return 200, {"offset": offset, "data": base64.b64encode(part).decode(), "size": len(whole),
+                         "next_offset": following, "sha256": sha}, {}
+
+        with api(respond) as server:
+            result, body = self.invoke("task", "export", "t1", server=server)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual(big, body)
+            offsets = [p.split("offset=")[1] for _, p, _ in server.calls if "offset=" in p]
+            self.assertEqual(["0", str(step), "0"], offsets[:3])  # restarted after the digest changed
+            self.assertEqual(len(whole) // step + 3, len(offsets))
 
     def test_export_requires_capability_and_unknown_id_is_explicit(self):
         with api(lambda *_: (200, DISCOVERY, {})) as server:

@@ -413,7 +413,7 @@ class ChatAttachmentsTest {
                 )
             }
         }
-        // 第一排四个按钮,中间教 Mika 和技能,下面一行「常用」
+        // 第一排四个按钮,中间教 UNI 和技能,下面一行「常用」
         listOf("plus-camera", "plus-album", "plus-files", "plus-clipboard", "plus-teach", "plus-skills")
             .forEach { compose.onNodeWithTag(it).assertExists() }
         compose.onNodeWithText("常用").assertExists()
@@ -425,6 +425,26 @@ class ChatAttachmentsTest {
         compose.onNodeWithText("常用说法").assertExists()
         compose.onNodeWithText("已存清单").assertExists()
         compose.onNodeWithText("流程").assertExists()
+    }
+
+    @Test fun plusSheetHasChangeModelRow() {
+        RecentPhotos.markAsked(compose.activity)
+        var opened = 0
+        compose.setContent {
+            MikaTheme {
+                ChatPlusSheet(
+                    selected = emptyList(),
+                    mainModel = MainModelUi(available = true, label = "DeepSeek V3"),
+                    onMainModel = { opened++ },
+                    onDismiss = {}, onPicked = {}, onToggle = { false }, onFull = {}, onDeviceFiles = null, onPaste = {},
+                    onTeach = {}, onChecklists = {}, onWorkflows = {}, tasks = emptyList(), onPickTask = {}, onPickSkill = {},
+                )
+            }
+        }
+        compose.onNodeWithText("换模型").assertExists()
+        compose.onNodeWithText("默认 · DeepSeek V3").assertExists()
+        compose.onNodeWithTag("plus-model").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(1, opened) }
     }
 
     private fun bubble(text: String) = compose.setContent {

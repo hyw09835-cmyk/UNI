@@ -2,7 +2,7 @@ package com.wangzan101.mika.core.run.record
 
 import com.wangzan101.mika.core.learn.replay.Anchors
 import com.wangzan101.mika.core.learn.replay.Selector
-import com.wangzan101.mika.core.model.usage.DeepSeekCost
+import com.wangzan101.mika.core.model.usage.TaskCost
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -104,6 +104,8 @@ sealed interface RunEvent {
         val source: String = "model",
         /** 模型这次调用的 id;路线据此把动作和它的结果配对。 */
         val callId: String? = null,
+        /** 这一步的耗时拆开看(经执行入口的调用才有;全是 0 不记)。 */
+        val timing: StepTiming? = null,
     ) : RunEvent
 
     /** 回放路线走到第 [step]/[total] 步;[matched] 为 false 表示在此交还给模型。 */
@@ -262,11 +264,13 @@ sealed interface RunEvent {
      * [unreported] / [httpUnreported] 分别是没报用量的逻辑调用数、没有对应最终用量的实际请求数,不估算失败请求的 token。
      * 收尾时记一条,在 [TaskEnded] 之后;交出回答后的结局判定、记忆提取不在其中(Token 用量页都算)。
      */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @Serializable @SerialName("model_calls")
     data class ModelCalls(
         override val atMs: Long, val calls: Int, val unreported: Int, val inputTokens: Long, val outputTokens: Long, val cachedTokens: Long,
         val httpCalls: Int? = null, val httpUnreported: Int? = null,
-        val deepSeekCost: DeepSeekCost? = null,
+        /** 费用估算(见 [com.wangzan101.mika.core.model.usage.RunCost]);旧记录里叫 deepSeekCost,照旧读出。 */
+        @kotlinx.serialization.json.JsonNames("deepSeekCost") val cost: TaskCost? = null,
     ) : RunEvent
 
     /**
@@ -337,4 +341,30 @@ data class RunSummary(
         is RunEvent.OutcomeJudged -> copy(judged = e.outcome)
         else -> this
     }
+}
+
+/**
+ * 一步工具调用的耗时里各段:[settleMs] 等界面稳定、等界面变化;[typeMs] 一段一段打字;[paceMs] 为节奏有意停的
+ * (App 里动作前的停留、对外动作的间隔、网页补的停留,同 [RunEvent.ToolResult.waitMs]);[readMs] 读控件树;
+ * [shotMs] 截图给模型;[ocrMs] 认屏上文字;[gestureMs] 动作本身(注入手势、按键)。都含在 durationMs 里、互不重叠
+ * (等界面里的读屏只算等界面);剩下的是找控件、核对、拼结果。子步各记各的,外层不含子步的。
+ */
+@Serializable
+data class StepTiming(
+    val settleMs: Long = 0,
+    val typeMs: Long = 0,
+    val paceMs: Long = 0,
+    val readMs: Long = 0,
+    val shotMs: Long = 0,
+    val ocrMs: Long = 0,
+    val gestureMs: Long = 0,
+) {
+    val any: Boolean get() = settleMs > 0 || typeMs > 0 || paceMs > 0 || readMs > 0 || shotMs > 0 || ocrMs > 0 || gestureMs > 0
+
+    /** 逐段相加(负数当 0),小结用。 */
+    fun plus(o: StepTiming) = StepTiming(
+        settleMs + o.settleMs.coerceAtLeast(0), typeMs + o.typeMs.coerceAtLeast(0), paceMs + o.paceMs.coerceAtLeast(0),
+        readMs + o.readMs.coerceAtLeast(0), shotMs + o.shotMs.coerceAtLeast(0), ocrMs + o.ocrMs.coerceAtLeast(0),
+        gestureMs + o.gestureMs.coerceAtLeast(0),
+    )
 }

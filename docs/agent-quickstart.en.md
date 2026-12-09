@@ -7,11 +7,11 @@ For AI agents on a computer: follow these fixed steps to install UNI and connect
 ## 1. Resolve the latest release tag
 
 ```sh
-curl -s https://api.github.com/repos/wangzan101/UNI/releases/latest   # read tag_name
+curl -s https://api.github.com/repos/wangzan101/Mika/releases/latest   # read tag_name
 ```
 
 ```powershell
-(Invoke-RestMethod https://api.github.com/repos/wangzan101/UNI/releases/latest).tag_name
+(Invoke-RestMethod https://api.github.com/repos/wangzan101/Mika/releases/latest).tag_name
 ```
 
 Below, `<tag>` is that value (e.g. `v0.1.31`) and `<ver>` is the version without the `v` (e.g. `0.1.31`).
@@ -40,7 +40,7 @@ Windows PowerShell:
 Invoke-WebRequest https://github.com/wangzan101/Mika/archive/refs/tags/<tag>.zip -OutFile mika.zip
 Expand-Archive mika.zip -DestinationPath mika-src
 New-Item -ItemType Directory -Force "<skills-directory>" | Out-Null
-Copy-Item -Recurse mika-src\UNI-<ver>\tools\mika "<skills-directory>\mika"
+Copy-Item -Recurse mika-src\UNI-<ver>\companions\mika "<skills-directory>\mika"
 py -3 "<skills-directory>\mika\scripts\mika_cli.py" --version
 ```
 
@@ -48,7 +48,7 @@ Interpreter: `py -3` on Windows, `python3` elsewhere. With only the Skill, `mika
 
 ## 4. Connect
 
-Use the connection method the user picked on the phone (Settings › Connect a computer). The agent cannot see the phone: if the user has not said which one, ask once; do not guess.
+Use the connection method the user picked on the phone (Settings › Advanced › Connect a computer). The agent cannot see the phone: if the user has not said which one, ask once; do not guess.
 
 1. USB: use authorized ADB.
    ```sh

@@ -1,5 +1,6 @@
 package com.wangzan101.mika.task
 
+import com.wangzan101.mika.core.miniapp.PageValues
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.util.Log
@@ -35,11 +36,12 @@ class RemoteTaskHub(
     private val context: Context,
     private val runs: () -> List<TaskRun> = { (context.applicationContext as com.wangzan101.mika.MikaApp).taskState.runs.value },
     private val clock: () -> Long = System::currentTimeMillis,
-    /** 用户暂停了 Mika:查过重发之后、记回执之前拒([refuseRemote])。 */
+    /** 用户暂停了 UNI:查过重发之后、记回执之前拒([refuseRemote])。 */
     private val pause: PauseFlag = MikaPause.get(context),
 ) : McpTaskHost, RemoteTasks, RemoteRunIndex {
     private val receipts by lazy { RemoteTaskReceipts(context) }
-    internal fun migrateUsbOwner(previousOwner: String) = receipts.migrateUsbOwner(previousOwner)
+    /** 旧版按令牌摘要记的任务交给令牌位;USB 和网络令牌各在自己的设置启动时调一次。 */
+    internal fun migrateOwner(previousOwner: String, slot: String) = receipts.migrateOwner(previousOwner, slot)
     private val buses = HashMap<RunId, RunEventBus>()
     /** 同一 request_id 的附件任务必须把查重和单次消费放在同一把稳定锁里;scope() 每次返回新包装,不能拿它当锁。 */
     private val fileStartLock = Any()
@@ -69,7 +71,7 @@ class RemoteTaskHub(
         require(spec.provenance.origin == RunOrigin.Mcp)
         val thread = spec.threadId.takeIf(RemoteTaskService::isConversation)
         val bus = buses.getOrPut(spec.id) { RunEventBus() }
-        try { launch(null, spec.id.value, spec.goal, thread, spec.provenance.attendance) }
+        try { launch(null, spec.id.value, PageValues.plain(spec.goal), thread, spec.provenance.attendance) }
         catch (e: Exception) { buses.remove(spec.id); throw e }
         return McpTaskLink(spec.id, bus) { cancel(spec.id.value) }
     }
@@ -77,7 +79,9 @@ class RemoteTaskHub(
     override fun start(goal: String, conversation: String?, requestId: String?, attachments: List<String>) =
         startOwned(null, goal, conversation, requestId, attachments)
 
-    private fun startOwned(owner: String?, goal: String, conversation: String?, requestId: String?, attachments: List<String>): StartOutcome = try {
+    private fun startOwned(owner: String?, said: String, conversation: String?, requestId: String?, attachments: List<String>): StartOutcome = try {
+        // 电脑交来的字:去掉小应用页面值的标记(从 UNI 拷出去的字可能带着,见 PageValues),不能被当成页面填进来的值
+        val goal = PageValues.plain(said)
         val id = requestId ?: UUID.randomUUID().toString()
         // 带附件的要先用掉上传的文件:暂停时在这之前就拒,文件留着,恢复后同一请求还能再发
         if (attachments.isNotEmpty()) refuseWhilePaused()
@@ -90,7 +94,7 @@ class RemoteTaskHub(
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "could not start remote task", e)
-        StartOutcome.Refused("Mika could not start the task on the phone. Check its status before trying again.")
+        StartOutcome.Refused("UNI could not start the task on the phone. Check its status before trying again.")
     }
 
     private fun startWithFiles(owner: String?, id: String, goal: String, conversation: String?, attachments: List<String>): RemoteTask {
@@ -117,20 +121,20 @@ class RemoteTaskHub(
         receipts.insert(task, newChat = conversation == null, fileRequest = fileRequest)
         try { TaskService.startMcp(context, goal, task.conversation, id, attendance) }
         catch (e: Exception) {
-            receipts.finish(id, TaskState.Failed("Mika could not start the task on the phone.", FailKind.Environment), emptyList())
+            receipts.finish(id, TaskState.Failed("UNI could not start the task on the phone.", FailKind.Environment), emptyList())
             throw e
         }
         return task
     }
 
-    /** 用户在手机上暂停了 Mika:不记回执、不排队,明确拒绝;恢复后要电脑重新发。 */
+    /** 用户在手机上暂停了 UNI:不记回执、不排队,明确拒绝;恢复后要电脑重新发。 */
     private fun refuseWhilePaused() = pause.refuseRemote()
 
     fun claimStart(id: String): Boolean = try {
         receipts.claimStart(id)
     } catch (e: SQLiteException) {
         Log.e(TAG, "Could not claim remote task", e)
-        ended(id, TaskState.Failed("Mika could not record this task's start. Check phone storage.", FailKind.Environment), emptyList())
+        ended(id, TaskState.Failed("UNI could not record this task's start. Check phone storage.", FailKind.Environment), emptyList())
         false
     }
 
@@ -152,7 +156,7 @@ class RemoteTaskHub(
     override fun answer(id: String, text: String): Boolean {
         val run = live(id) ?: return false
         if (run.state.value !is TaskState.WaitingInput) return false
-        run.answer(text) {}
+        run.answer(PageValues.plain(text)) {}
         return true
     }
 
@@ -165,7 +169,7 @@ class RemoteTaskHub(
 
     override fun steer(id: String, text: String): String? {
         if (get(id)?.state !is TaskState.Running) return null
-        return live(id)?.steerRemote(text)
+        return live(id)?.steerRemote(PageValues.plain(text))
     }
 
     private fun live(id: String): TaskRun? = runs().firstOrNull { it.mcpExternalId == id }

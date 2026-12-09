@@ -36,7 +36,7 @@ import com.wangzan101.mika.shell.IMikaShell
  * 外壳 20 项能力的对照验收(destroy 在 [ShellDestroyParityDeviceTest])。
  * shell 由 [DeviceSupport.shell] 提供,哪个后端在用就测哪个,两个后端跑同一套断言。
  * 断言尽量看外壳以外的证据:DisplayManager、探针页自己报的屏和任务、appops 命令、测试进程直接读剪贴板。
- * 需要外壳已连上;用户的主屏不被打扰(只在 Mika 自己建的屏上开页面)。
+ * 需要外壳已连上;用户的主屏不被打扰(只在 UNI 自己建的屏上开页面)。
  */
 @RunWith(AndroidJUnit4::class)
 class ShellParityDeviceTest {
@@ -252,7 +252,8 @@ class ShellParityDeviceTest {
     fun startViewOpensLinkOnGivenDisplay() {
         val s = newScreen()
         val main = DeviceSupport.mainScreenState(shell)
-        assertEquals(ShellService.START_OK, shell.startView(s.id, null, ShellProbe.LINK, null))
+        // 指定探针页所在的测试包:手机上并排装着另一份测试包时,只给链接会弹出选择框
+        assertEquals(ShellService.START_OK, shell.startView(s.id, null, ShellProbe.LINK, TEST_PACKAGE))
         val up = probe.await { it.kind == ShellProbe.RESUMED }
         assertNotNull("link target did not come up", up)
         assertEquals(s.id, up!!.display)
@@ -262,7 +263,9 @@ class ShellParityDeviceTest {
     @Test
     fun startViewRefusesBlockedLink() {
         val s = newScreen()
-        assertEquals(ShellService.START_INVALID_LINK, shell.startView(s.id, null, "tel:10086", null))
+        for (link in ShellProbe.REFUSED_LINKS) {
+            assertEquals(link, ShellService.START_INVALID_LINK, shell.startView(s.id, null, link, null))
+        }
     }
 
     @Test
@@ -413,7 +416,7 @@ class ShellParityDeviceTest {
     fun setAudioMutedIgnoresThenRestoresOriginalMode() {
         val baseline = ParityAudio.mode(SETTINGS)
         assertTrue(shell.setAudioMuted(SETTINGS, true))
-        assertEquals("ignore", ParityAudio.mode(SETTINGS))
+        assertEquals(AudioMuteLedger.MUTED_MODE, ParityAudio.mode(SETTINGS))
         assertTrue(shell.setAudioMuted(SETTINGS, false))
         assertEquals(baseline, ParityAudio.mode(SETTINGS))
     }
@@ -460,7 +463,7 @@ class ShellParityDeviceTest {
         ParityClip.put(context, null)
         assertEquals(ShellService.CLIP_SET, shell.setClipText("parity-ours"))
         shell.restoreClip()
-        assertNull("Mika's text leaked", ParityClip.text(context))
+        assertNull("UNI's text leaked", ParityClip.text(context))
     }
 
     @Test
@@ -506,7 +509,7 @@ class ShellParityDeviceTest {
         ParityClip.put(context, null)
         assertEquals(ShellService.CLIP_SET, shell.setClipText("parity-ours"))
         shell.restoreClipText("", "parity-ours")
-        assertNull("Mika's text leaked", ParityClip.text(context))
+        assertNull("UNI's text leaked", ParityClip.text(context))
     }
 
     @Test

@@ -62,7 +62,6 @@
         <item quantity="other">共 %1$d 步</item>
     </plurals>
     <string name="timeline_criteria">做成的標準</string>
-    <string name="timeline_outcome">結局</string>
     <string name="timeline_check">核查</string>
     <string name="timeline_duration">用時</string>
     <string name="timeline_more">更多詳情</string>
@@ -81,13 +80,14 @@
         <item quantity="other">查看了 %1$d 次</item>
     </plurals>
     <string name="effect_small_change">有變化</string>
-    <string name="timeline_hide_screen">收起畫面</string>
-    <string name="timeline_show_screen">看當時的畫面</string>
     <string name="timeline_step_screen">第 %1$d 步的畫面</string>
     <string name="timeline_export">匯出用量記錄</string>
     <string name="timeline_export_hint">將每次模型回覆的 Token 用量、快取命中和上下文壓縮事件儲存為 JSONL。</string>
     <string name="timeline_exported">已儲存用量記錄</string>
     <string name="timeline_export_failed">無法匯出用量記錄，請檢查記錄是否仍在、所選位置能否寫入。</string>
+    <string name="timeline_export_run">匯出本次記錄</string>
+    <string name="timeline_export_run_hint">把這次執行的步驟(已隱去敏感資訊)、UNI 最近的警告和當機記錄打包成 zip 分享出去,不含截圖。</string>
+    <string name="timeline_export_run_failed">無法匯出本次記錄,記錄可能已被清除。</string>
     <string name="timeline_running">進行中</string>
     <string name="timeline_step_limit">步數</string>
     <string name="timeline_step_limit_value">%1$d / %2$d</string>

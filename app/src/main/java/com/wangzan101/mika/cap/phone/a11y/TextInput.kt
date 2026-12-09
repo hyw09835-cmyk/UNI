@@ -1,5 +1,6 @@
 package com.wangzan101.mika.cap.phone.a11y
 
+import com.wangzan101.mika.core.tool.StepTimer
 import android.content.res.Resources
 import android.graphics.Rect
 import android.os.SystemClock
@@ -118,7 +119,7 @@ internal class TextInput(private val screen: AndroidScreen) {
         val textsBefore = screen.read().texts.toSet()
         // 像人一样一段一段打出来(见 TypingPacing);密码框、要粘贴才收得到的网页框照旧一次写入。
         // 写不进、框不接受半截字时停下,下面照旧整段写入并读回核对
-        screen.typing(field.packageName?.toString()).forField(web, field.isPassword).leadIn(io, text)
+        StepTimer.typing { screen.typing(field.packageName?.toString()).forField(web, field.isPassword).leadIn(io, text) }
         var frozen = false
         val verification = typeAndVerify(
             io, text, AndroidScreen.TYPE_ATTEMPTS,
@@ -247,6 +248,7 @@ internal class TextInput(private val screen: AndroidScreen) {
         }
         if (screen.blockedFocusedEditor()) return ActionResult.Failed(AndroidScreen.EDITOR_NOT_VISIBLE)
         val sent = runCatching { screen.shell.injectAsciiText(screen.displayId, taskId, pkg, text) }.getOrDefault(AsciiTextKeys.UNCONFIRMED)
+            .also { if (it != AsciiTextKeys.DISPATCHED) screen.noteKeyFailure() }
         return when (sent) {
             AsciiTextKeys.NOT_SENT -> null
             AsciiTextKeys.DISPATCHED -> screen.ok(
@@ -316,7 +318,7 @@ internal class TextInput(private val screen: AndroidScreen) {
 
     /**
      * 树里没有拿着焦点的输入框:输入框可能在 App 自己画的界面里,树读不到它,焦点在它上面。
-     * 先全选(替换原有的字,和对着节点设字一样),再经剪贴板粘贴,按键只发到 Mika 的屏;之后比打字前后屏上读到的文字
+     * 先全选(替换原有的字,和对着节点设字一样),再经剪贴板粘贴,按键只发到 UNI 的屏;之后比打字前后屏上读到的文字
      * 核对([UnseenField.typed])。不要求弹着输入法:按键发到这块屏拿着焦点的窗口,框不经输入法也收得到;
      * 没弹输入法而前后一点没变,就请模型先点输入框。弹着输入法时键盘上的字不算屏上的字。
      */
@@ -529,15 +531,14 @@ internal class TextInput(private val screen: AndroidScreen) {
             )
         }
         if (screen.blockedFocusedEditor()) return ActionResult.Failed(AndroidScreen.EDITOR_NOT_VISIBLE)
-        if (!screen.shell.injectKey(screen.displayId, KeyEvent.KEYCODE_DEL)) return screen.ok(
+        if (!screen.injectKey(KeyEvent.KEYCODE_DEL)) return screen.ok(
             verification = Verification.UNKNOWN,
             hint = "Delete did not confirm delivery. Check the field before trying to clear it again.",
         )
         return UnseenField.cleared(screen.verified { true }, keyboardUp, atPoint)
     }
 
-    internal fun ctrlKey(keyCode: Int): Int =
-        runCatching { screen.shell.injectCtrlKey(screen.displayId, keyCode) }.getOrDefault(AsciiTextKeys.UNCONFIRMED)
+    internal fun ctrlKey(keyCode: Int): Int = screen.injectCtrlKey(keyCode)
 
     /** 这块屏上弹着输入法(这时按返回,安卓先收起输入法)。 */
     fun keyboardUp(): Boolean = screen.hasDisplay && imeBox() != null
