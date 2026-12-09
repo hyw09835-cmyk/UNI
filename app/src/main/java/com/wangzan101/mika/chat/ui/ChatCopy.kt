@@ -32,15 +32,14 @@ object ChatCopy {
 
     /**
      * 空对话顶部的推广卡,写死在这里,每次按当前界面语言取,点了填进去的也是当前语言。
-     * 中文:GitHub star、小红书关注、微信群总结;其他语言:GitHub star、X 关注、把 UNI 分享给朋友。
+     * 不展示作者 / GitHub 相关推广;中文保留微信群总结示例。
      * 用户自己加的任务不在这里,在输入框加号面板里。
      */
-    val promos get() = listOf(
-        Example(ExampleKind.Web, tr(R.string.chat_example_github_star_title), tr(R.string.chat_example_github_star), tr(R.string.chat_example_github_star_blurb)),
-        Example(ExampleKind.Follow, tr(R.string.chat_example_follow_title), tr(R.string.chat_example_follow), tr(R.string.chat_example_follow_blurb)),
-        if (chineseUi()) Example(ExampleKind.GroupChat, tr(R.string.chat_example_group_summary_title), tr(R.string.chat_example_group_summary), tr(R.string.chat_example_group_summary_blurb))
-        else Example(ExampleKind.Share, tr(R.string.chat_example_share_title), tr(R.string.chat_example_share), tr(R.string.chat_example_share_blurb)),
-    )
+    val promos get() = buildList {
+        if (chineseUi()) {
+            add(Example(ExampleKind.GroupChat, tr(R.string.chat_example_group_summary_title), tr(R.string.chat_example_group_summary), tr(R.string.chat_example_group_summary_blurb)))
+        }
+    }
 
     /**
      * 推荐任务(加号面板里那份)第一次初始化用的内容。只在本机还没有保存过时用一次,

@@ -1,11 +1,7 @@
 package com.wangzan101.mika.about
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.URI
-import java.net.URLDecoder
 
 class MikaLinksTest {
     private val device = MikaLinks.Device("Google", "Pixel 8", "14", 34, "0.1.0", "65fcf92")
@@ -26,13 +22,10 @@ class MikaLinksTest {
     }
 
     @Test
-    fun issueUrlOpensBugTemplateEncoded() {
-        val url = MikaLinks.issueUrl(device)
-        assertTrue(url.startsWith("https://github.com/wangzan101/Mika/issues/new?template=bug_report.yml&"))
-        val query = url.substringAfter('?')
-        assertFalse("no raw spaces or newlines", query.any { it == ' ' || it == '\n' || it == '+' })
-        URI(url)
-        val params = query.split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
-        assertEquals(MikaLinks.issueFields(device), params - "template")
+    fun issueUrlDisabledWhenPersonalFeedbackClosed() {
+        assertEquals("", MikaLinks.issueUrl(device))
+        assertEquals("", MikaLinks.NEW_ISSUE)
+        assertEquals("", MikaLinks.X)
+        assertEquals("", MikaLinks.REPO_LABEL)
     }
 }

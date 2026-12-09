@@ -83,22 +83,24 @@ class AboutScreenTest {
         compose.onNodeWithText("版本 0.1.0").assertIsDisplayed()
         compose.onNodeWithText("Beta").assertIsDisplayed()
         compose.onNodeWithText("· 构建 abc1234").assertIsDisplayed()
-        for (t in listOf("检查更新", "更新记录", "联系作者", "关注作者", "反馈问题", "开源仓库", "使用说明与参与方式", AboutCopy.DATA_NOTE, AboutCopy.AUTHOR)) {
+        for (t in listOf("检查更新", "更新记录", "反馈问题", AboutCopy.DATA_NOTE)) {
             scrollTo(t)
             compose.onNodeWithText(t).assertIsDisplayed()
+        }
+        // 作者 / GitHub / 社交入口已去掉
+        for (t in listOf("联系作者", "关注作者", "开源仓库", "使用说明与参与方式")) {
+            compose.onAllNodesWithText(t).assertCountEquals(0)
         }
         // 许可证只在页脚,不再单独一行
         compose.onAllNodesWithText("开源许可").assertCountEquals(0)
     }
 
     @Test
-    fun externalRowsOpenLinks() {
-        val calls = about()
-        for (t in listOf("关注作者", "开源仓库", "使用说明与参与方式")) {
-            scrollTo(t)
-            compose.onNodeWithText(t).performClick()
+    fun externalPersonalRowsRemoved() {
+        about()
+        for (t in listOf("关注作者", "开源仓库", "使用说明与参与方式", "联系作者")) {
+            compose.onAllNodesWithText(t).assertCountEquals(0)
         }
-        assertEquals(listOf(MikaLinks.X, MikaLinks.REPO, MikaLinks.README), calls.urls)
     }
 
     @Test
@@ -109,15 +111,13 @@ class AboutScreenTest {
     }
 
     @Test
-    fun feedbackSheetHasGitHubAndDiagnostics() {
-        val calls = about()
+    fun feedbackSheetHasDiagnosticsOnly() {
+        about()
         compose.onNodeWithText("反馈问题").performClick()
         compose.awaitOne(AboutCopy.FEEDBACK_SHEET_SUB)
-        compose.onAllNodesWithTag("feedback-option").assertCountEquals(2)
+        compose.onAllNodesWithTag("feedback-option").assertCountEquals(1)
         compose.onNodeWithText("复制诊断信息").assertIsDisplayed()
-        compose.onNodeWithText(AboutCopy.FEEDBACK_GITHUB).performClick()
-        compose.waitForIdle()
-        assertEquals(listOf("issue://prefilled"), calls.urls)
+        compose.onAllNodesWithText(AboutCopy.FEEDBACK_GITHUB).assertCountEquals(0)
     }
 
     /** 「复制诊断信息」先打开预览:整段文字看得见,点「复制」才进剪贴板。 */
@@ -138,20 +138,6 @@ class AboutScreenTest {
             clip = cm.primaryClip?.getItemAt(0)?.text?.toString()
         }
         assertEquals(sampleDiagnostics, clip)
-    }
-
-    /** 联系作者面板:作者微信码、提示和保存按钮都在,点保存走一次回调。 */
-    @Test
-    fun groupRowOpensGroupSheet() {
-        val calls = about()
-        scrollTo("联系作者")
-        compose.onNodeWithText("联系作者").performClick()
-        compose.awaitOne(AboutCopy.GROUP_SHEET_SUB).assertIsDisplayed()
-        compose.onNodeWithTag("wechat-qr").assertExists()
-        compose.onNodeWithText(AboutCopy.GROUP_HINT).assertExists()
-        compose.onNodeWithText(AboutCopy.SAVE_QR).performClick()
-        compose.waitForIdle()
-        assertEquals(1, calls.saves)
     }
 
     @Test
@@ -195,7 +181,7 @@ class AboutScreenTest {
         val r = r020.copy(apkUrl = null)
         val calls = about(UpdateState(latest = r, update = r))
         compose.onNodeWithText("检查更新").performClick()
-        compose.awaitOne("从 GitHub 下载").performClick()
+        compose.awaitOne("下载更新").performClick()
         assertEquals(listOf(r.pageUrl), calls.urls)
     }
 
@@ -250,13 +236,10 @@ class AboutScreenTest {
 
     @Test
     fun changelogSheetShowsLatestNotes() {
-        val calls = about(UpdateState(latest = r020))
+        about(UpdateState(latest = r020))
         compose.onNodeWithText("更新记录").performClick()
-        compose.awaitOne(AboutCopy.CHANGELOG_ALL)
-        compose.onNodeWithText("0.2.0 · 2026-11-05").assertExists()
-        compose.onNodeWithText(AboutCopy.CHANGELOG_ALL).performClick()
-        compose.waitForIdle()
-        assertEquals(listOf(MikaLinks.RELEASES), calls.urls)
+        compose.awaitOne("0.2.0 · 2026-11-05")
+        compose.onAllNodesWithText(AboutCopy.CHANGELOG_ALL).assertCountEquals(0)
     }
 
     /** 侧栏最底下一行:设置靠左;有新版时右边才出现「更新」带红点(红点在最右边),点它进「关于 UNI」。 */

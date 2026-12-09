@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.sp
 import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.R
 import com.wangzan101.mika.about.Diagnostics
-import com.wangzan101.mika.about.MikaLinks
 import com.wangzan101.mika.core.selfcheck.Advice
 import com.wangzan101.mika.core.selfcheck.CheckOutcome
 import com.wangzan101.mika.core.selfcheck.CheckResult
@@ -70,7 +69,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.wangzan101.mika.chat.ui.isActive
-import com.wangzan101.mika.ui.openInBrowser
 import com.wangzan101.mika.cap.phone.setup.ShellGrantHints
 
 /** 兼容性自检页的文字(纯函数,便于测试):每项的名字、状态、下面那一句大白话。 */
@@ -188,10 +186,6 @@ fun SelfCheckScreen(status: SystemStatus, onBack: () -> Unit) {
         },
         onCancel = { job?.cancel() },
         onCopy = { copyReport(context, render(state), tr(R.string.selfcheck_copied)) },
-        onGithub = {
-            copyReport(context, render(state), tr(R.string.selfcheck_github_copied))
-            openInBrowser(context, SelfCheckReport.issueUrl(MikaLinks.NEW_ISSUE, state.facts))
-        },
         onBack = onBack,
         canStart = !screenOffRunning,
         screenOffContent = {
@@ -245,7 +239,7 @@ private fun copyReport(context: Context, text: String, toast: String) {
     Toast.makeText(context, toast, Toast.LENGTH_LONG).show()
 }
 
-/** 不带状态的自检页,便于测试:顶上一段说明和开始 / 取消,下面每项一行;跑完后给出报告全文和复制、去 GitHub 两个按钮。 */
+/** 不带状态的自检页,便于测试:顶上一段说明和开始 / 取消,下面每项一行;跑完后给出报告全文和复制按钮。 */
 @Composable
 fun SelfCheckContent(
     state: SelfCheckState,
@@ -253,7 +247,6 @@ fun SelfCheckContent(
     onStart: () -> Unit,
     onCancel: () -> Unit,
     onCopy: () -> Unit,
-    onGithub: () -> Unit,
     onBack: () -> Unit,
     canStart: Boolean = true,
     screenOffContent: (@Composable () -> Unit)? = null,
@@ -293,10 +286,10 @@ fun SelfCheckContent(
             ) {
                 Text(text, fontFamily = FontFamily.Monospace, style = MikaType.Hint, color = c.ink2)
             }
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MikaButton(stringResource(R.string.selfcheck_copy), onCopy, Modifier.weight(1f).testTag("selfcheck-copy"))
-                MikaButton(stringResource(R.string.selfcheck_github), onGithub, Modifier.weight(1f).testTag("selfcheck-github"), kind = ButtonKind.Tonal)
-            }
+            MikaButton(
+                stringResource(R.string.selfcheck_copy), onCopy,
+                Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp).testTag("selfcheck-copy"),
+            )
             FooterNote(stringResource(R.string.selfcheck_report_note))
         }
     }

@@ -2,16 +2,19 @@ package com.wangzan101.mika.about
 
 import java.net.URLEncoder
 
-/** UNI 对外的地址都在这里:仓库、问题、检查更新用的两个来源。换地址只改这一处。 */
+/**
+ * 更新与下载白名单用的地址。关于页不再展示作者、社交账号、仓库入口;
+ * [X] / [NEW_ISSUE] 等个人入口留空,避免界面误开。
+ */
 object MikaLinks {
     const val REPO = "https://github.com/wangzan101/Mika"
-    const val REPO_LABEL = "github.com/wangzan101/Mika"
-    const val README = "$REPO#readme"
+    const val REPO_LABEL = ""
+    const val README = ""
     const val RELEASES = "$REPO/releases"
-    const val NEW_ISSUE = "$REPO/issues/new"
-    const val X = "https://x.com/wangzan101"
-    const val X_HANDLE = "@wangzan101"
-    /** 检查更新只问 GitHub 发布页(不登录,每小时有次数限制)。 */
+    const val NEW_ISSUE = ""
+    const val X = ""
+    const val X_HANDLE = ""
+    /** 检查更新用的发布接口(不登录,每小时有次数限制)。 */
     const val LATEST_RELEASE_API = "https://api.github.com/repos/wangzan101/Mika/releases/latest"
 
     /** 反馈时预先填进问题模板的设备与版本信息。 */
@@ -37,9 +40,11 @@ object MikaLinks {
         )
     }
 
-    /** 新建问题的地址:打开问题模板并预填字段;参数按 URL 编码(空格写成 %20)。 */
-    fun issueUrl(d: Device): String =
-        "$NEW_ISSUE?template=$BUG_TEMPLATE&" + issueFields(d).entries.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
+    /** 新建问题的地址;个人反馈入口已关闭时返回空串。 */
+    fun issueUrl(d: Device): String {
+        if (NEW_ISSUE.isBlank()) return ""
+        return "$NEW_ISSUE?template=$BUG_TEMPLATE&" + issueFields(d).entries.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
+    }
 
     private fun encode(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 }
