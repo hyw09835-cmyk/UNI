@@ -1,4 +1,4 @@
-activity	com.wangzan101.mika.assist.MikaAssistActivity
+activity	com.wangzan101.mika.assist.UNIAssistActivity
 activity	com.wangzan101.mika.miniapp.MiniAppActivity
 activity	com.wangzan101.mika.miniapp.MiniAppImportActivity
 activity	com.wangzan101.mika.self.SelfNotificationActivity
@@ -24,13 +24,13 @@ receiver	com.wangzan101.mika.setup.PairingCodeReceiver
 receiver	com.wangzan101.mika.task.ExternalScheduleReceiver
 receiver	com.wangzan101.mika.task.TriggerAlarmReceiver
 receiver	com.wangzan101.mika.teach.TeachReceiver
-service	com.wangzan101.mika.a11y.MikaAccessibilityService
-service	com.wangzan101.mika.assist.MikaRecognitionService
-service	com.wangzan101.mika.assist.MikaVoiceInteractionService
-service	com.wangzan101.mika.assist.MikaVoiceSessionService
+service	com.wangzan101.mika.a11y.UNIAccessibilityService
+service	com.wangzan101.mika.assist.UNIRecognitionService
+service	com.wangzan101.mika.assist.UNIVoiceInteractionService
+service	com.wangzan101.mika.assist.UNIVoiceSessionService
 service	com.wangzan101.mika.calls.CallStandbyRecoveryJob
 service	com.wangzan101.mika.calls.CallStandbyService
-service	com.wangzan101.mika.calls.MikaInCallService
+service	com.wangzan101.mika.calls.UNIInCallService
 service	com.wangzan101.mika.capsule.CapsuleTileService
 service	com.wangzan101.mika.discord.DiscordService
 service	com.wangzan101.mika.mcp.McpService

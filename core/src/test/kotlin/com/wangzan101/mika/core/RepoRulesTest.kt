@@ -136,7 +136,7 @@ class RepoRulesTest {
     @Test fun adaptedFilesAreListedInNotices() {
         val notices = File(root, "licenses/THIRD_PARTY_NOTICES.md").readText()
         val listed = Regex("`([^`\\s]+)`").findAll(notices).map { it.groupValues[1] }.filter { '/' in it }.toList()
-        val origin = Regex("""(?i)(copyright(?!.*mika authors)|(adapted|ported|derived|copied) from|\bportions\b|仿照|移植自|源自)""")
+        val origin = Regex("""(?i)(copyright(?!.*(mika|uni) authors)|(adapted|ported|derived|copied) from|\bportions\b|仿照|移植自|源自)""")
         val comment = Regex("""^\s*(\*|//|#|/\*)""")
         val exts = setOf("kt", "java", "py", "go", "c", "h", "cpp", "js", "ts", "sh", "rs")
         val bad = listOf("app/src", "core/src/main", "companions", "tools", "plugins").map { File(root, it) }.filter { it.isDirectory }

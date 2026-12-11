@@ -72,6 +72,11 @@ object ManifestCheck {
                 else -> checkColumns(at, a, table.columns.keys + INTERNAL_COLUMNS)
             }
         }
+        // insert 的 params 漏了必填又没缺省值的列：引擎不给就拒为必填、给了拒为未知参数，这个动作写不进去
+        if (a.kind == ActionKind.insert && a.params != null) {
+            a.table?.let { m.tables[it] }?.columns.orEmpty().filter { (col, d) -> d.required && d.default == null && col !in a.params }
+                .keys.forEach { add("$at.params: required column \"$it\" has no default and is not a param") }
+        }
         if (a.limit != null && a.limit !in 1..MAX_LIMIT) add("$at.limit: must be 1..$MAX_LIMIT")
         if (a.kind == ActionKind.ask_mika && a.goal.isNullOrBlank()) add("$at.goal: required for ask_mika")
         if (a.kind == ActionKind.ai && a.prompt.isNullOrBlank()) add("$at.prompt: required for ai")
@@ -143,9 +148,45 @@ object ManifestCheck {
         kinds.filter { it != "notification" }.forEach { if (f.goal.isNullOrBlank()) add("$at.goal: required for $it") }
         val issue = writeActionIssue(m, f.then)
         if (issue != null) add("$at.then: $issue")
-        else m.actions.getValue(f.then).table?.let { m.tables[it] }?.let { table ->
-            f.fill.keys.filter { it !in table.columns.keys + INTERNAL_COLUMNS }.forEach { add("$at.fill: no column \"$it\"") }
+        else m.actions.getValue(f.then).let { then ->
+            then.table?.let { m.tables[it] }?.let { table ->
+                f.fill.keys.forEach { k -> fillIssue(f.then, then, table, k)?.let { add("$at.fill: $it") } }
+            }
+            on.notification?.let { n -> requiredParamIssues(m, f, then, n).forEach { add("$at.fill: $it") } }
         }
         if (f.ai && "ai" !in m.uses) add("$at.ai: needs uses \"ai\"")
+    }
+
+    /**
+     * 通知类数据来源 [f] 命中时参数只有三个来处，和 [Feeds.matchNotice]、[Feeds.fillExtracted] 一致：fill 写的；
+     * 正则命名组取到、且是 then 动作收的列；开了 ai 时轻量模型补的、且是动作收的列。then 动作的必填参数（[Feeds.requiredParams]：
+     * insert 必填且没缺省值的列，update、delete 的 `_id`）哪个来处都没有，每条命中都写不进去、也不留痕迹，存的时候就指出来。
+     * 定时、网页条件的由 UNI 去办，参数它自己给，不走这里。
+     */
+    private fun requiredParamIssues(m: MiniAppManifest, f: FeedDecl, then: ActionDecl, n: NotificationOn): List<String> {
+        val accepted = Feeds.acceptedColumns(then, m).toSet()
+        val groups = Feeds.groupNames(n.match).toSet()
+        // insert 的必填列动作本身不收时，动作哪里来的参数都写不进，已在 actions.*.params 报过，这里不重复
+        return Feeds.requiredParams(then, m)
+            .filter { p -> p !in f.fill && (if (p in accepted) p !in groups && !f.ai else then.kind != ActionKind.insert) }
+            .map { p ->
+                // 改、删指的那一行只能由 fill 固定写死：别引着去编一个 _id，要每条通知记一笔就该接 insert
+                if (p == "_id") "${then.kind} action \"${f.then}\" needs \"_id\" in fill: a notification can only " +
+                    "${then.kind} one fixed row; to record each notification, use an insert action"
+                else "required param \"$p\" of ${f.then} has no source: put it in fill, " +
+                    "capture it with a named group (?<$p>…) in match, or set \"ai\": true"
+            }
+    }
+
+    /**
+     * fill 的键 [key] 交给写动作 [then]（名字 [name]）时会不会被拒，和动作引擎收参数的规则一致：
+     * _id 只有改、删收；别的内部列由引擎填；其余要是动作收的列（insert、update 是 params，没写时整张表的列；delete 不收列）。null 表示可以。
+     */
+    private fun fillIssue(name: String, then: ActionDecl, table: TableDecl, key: String): String? = when {
+        key == "_id" && then.kind != ActionKind.insert -> null
+        key in INTERNAL_COLUMNS -> "\"$key\" is filled in automatically"
+        key !in table.columns -> "no column \"$key\""
+        then.kind == ActionKind.delete || key !in (then.params ?: table.columns.keys) -> "\"$key\" is not a param of $name"
+        else -> null
     }
 }

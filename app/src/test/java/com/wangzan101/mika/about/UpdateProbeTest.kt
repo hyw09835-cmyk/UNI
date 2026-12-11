@@ -66,13 +66,13 @@ class UpdateProbeTest {
             MockResponse().setBody(
                 """{"tag_name":"v0.3.0","name":"UNI 0.3.0","body":"- 新东西","published_at":"2026-11-01T00:00:00Z",
                    "html_url":"https://github.com/wangzan101/Mika/releases/tag/v0.3.0",
-                   "assets":[{"name":"UNI-v0.3.0.apk","browser_download_url":"https://github.com/wangzan101/Mika/releases/download/v0.3.0/Mika-v0.3.0.apk","size":123,"digest":"$digest"}]}""",
+                   "assets":[{"name":"UNI-v0.3.0.apk","browser_download_url":"https://github.com/wangzan101/Mika/releases/download/v0.3.0/UNI-v0.3.0.apk","size":123,"digest":"$digest"}]}""",
             )
         }
         val found = UpdateProbe.fetch(UpdateChecker.defaultClient(), "", api, releases, emptyList(), "UNI/test")
         assertNotNull(found)
         assertEquals("0.3.0", found!!.version)
-        assertEquals("https://github.com/wangzan101/Mika/releases/download/v0.3.0/Mika-v0.3.0.apk", found.apkUrl)
+        assertEquals("https://github.com/wangzan101/Mika/releases/download/v0.3.0/UNI-v0.3.0.apk", found.apkUrl)
         assertEquals(123L, found.apkSize)
         assertEquals(digest, found.apkDigest)
     }

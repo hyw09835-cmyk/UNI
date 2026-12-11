@@ -68,6 +68,8 @@
 - **用户眼里只有 UNI**:前台、后台是内部的分法,用户看不到、也不该听到。
   模型读得到的字(`front_desk.md`、`front_desk_phone.md`、`LlmBrain.BACKGROUND_PREFIX`、`DeskTools` 的说明、`Conversation.context` 里前台那几轮)只说 UNI,提示词要求 UNI 用第一人称说自己在做的事,不提前台、后台、派单、任务板、任务编号;`OneMikaWordingTest` 守着。
   每轮重垫历史时(`LlmBrain.seed`)最近一条 UNI 的话带全文(最多 `DESK_SEED_LATEST_MAX_CHARS`),用户看着刚写进对话的长结果追问时答得上;更早的照 `DESK_RESULT_MAX_CHARS` 截。
+  模型拿到的历史只留最近 40 条(`LlmBrain`),开头被截掉的几轮不直接丢:用户说的话、UNI 回的话各折成一行(各留开头 `LlmBrain.FOLDED_LINE_MAX_CHARS` 个字),排在历史之后的一条参考尾注里(和背景注一样标 `Message.uncached`,不改「系统提示 + 历史」这一段请求前缀,不破坏 prompt 缓存;最多 `LlmBrain.FOLDED_MAX_TOKENS` 个 token,小窗口再按窗口收紧;开头 `LlmBrain.FOLDED_HEAD_TURNS` 轮固定留着,放不下时从中间丢并写明中间省略了几轮,省略之后从用户说的话起;小窗口连开头几轮都放不下时才从它们的末尾丢,第一句总留着);工具调用、结果和通知不进摘要。
+  聊天页每轮新造前台、按存下的轮次重垫(只有每轮的文字),语音通话(`CascadeEngine`)的前台整通电话常驻,通话中派任务的工具调用和结果也占历史条数,两边截掉的都按这条规则折起来。
   截了就在末尾标出(`clipForDesk`):截到哪、全文多长,是一件任务的汇报时写明用 `read_task_result` 从哪个偏移接着读;全文就是任务收尾时的结果(`DeskTaskPort.state`,重开会话按子会话最后一轮接回),每段连同包装不超过 `DESK_RESULT_MAX_CHARS`(实时语音的工具结果受协议帧长度限制)。
   派单、补话带 `result_of` 时,那件任务的完整结果作为引用的「之前的回答」(`QuoteMessage`,不截)放在原话前面交过去。
 - **对话分支**(存储在 `app/chat/ConversationStore.kt` 的 `branch` / `branchBefore`,工作区复制在 `app/chat/ConversationBrancher.kt`,判断在 `app/chat/ui/ChatBranch.kt`):长按一条已经结束(成功、失败、被停止都算)的回答,菜单里多一项「从这里分支」;长按那一轮用户自己的话,多一项「从这里重新问」。
@@ -208,7 +210,7 @@
   每项的结论是「状态 + 一行英文事实 + 给界面的一种大白话(`Advice`)」;报告(`SelfCheckReport`)只有版本、机型、系统版本、处理器架构、内存、屏幕尺寸、有没有无线调试和每项一行,英文键,最后整段过「复制诊断信息」那一套脱敏(`Diagnostics.sanitize`),不写账号、App 列表、用户的内容和序列号。
   安卓那边的实现是 `AndroidSelfCheck`(`app/selfcheck/`),手机几项走任务用的同一套:进程里共用的助手连接(`SharedShell`)、`AgentDisplay` 建屏、`AndroidScreen` 打开页面和 `tapRef`、`typeText`、`scroll`、`back`,结果反映的就是 Agent 真正的行为。
   在虚拟屏上操作的是 UNI 自己的测试页 `SelfCheckTargetActivity`(计数按钮、输入框、能滚动的一列行、一直在跳的数字和来回变色的横条,写明是 UNI 的测试页):和电脑连接的服务一样只对 shell 这一级开放:清单里导出,但要求调用方持有 INTERACT_ACROSS_USERS_FULL(shell 和系统有,普通 App 拿不到),没有 intent-filter,单独一个任务、不进最近任务(`ManifestProvidersTest` 守着),开到主屏上时自己马上关掉。
-  `AndroidScreen.openOwnPage` 经 `IMikaShell.startSystemAction` 把它的组件交给助手,助手认出这个组件(`SystemIntents.OWN_PAGE_CLASS`,包名还得是 UNI 的)后以 shell 身份直接启动到 UNI 的屏(和打开 App 同一条路:startActivityAsUser 带启动屏,不行退回 `am start --display`);shell 启动不受安卓后台启动页面的限制,UNI 在不在前台都开得出来。
+  `AndroidScreen.openOwnPage` 经 `IUNIShell.startSystemAction` 把它的组件交给助手,助手认出这个组件(`SystemIntents.OWN_PAGE_CLASS`,包名还得是 UNI 的)后以 shell 身份直接启动到 UNI 的屏(和打开 App 同一条路:startActivityAsUser 带启动屏,不行退回 `am start --display`);shell 启动不受安卓后台启动页面的限制,UNI 在不在前台都开得出来。
   没加新的助手接口。
   系统设置只经普通的 `openApp` 打开、核对开在 UNI 的屏上而不在主屏,然后返回一次离开,不点里面任何东西。
   持续运行一项盯着测试页 15 秒:虚拟屏的实时画面 3 秒不变、或控件树里跳动的数字 3 秒不变就算停了。
@@ -225,5 +227,5 @@
   设置 ›「语言」可选跟随系统或其中一种(`AppLanguage`;各项名字用它自己的语言写,「跟随系统」按当前语言写;语言标签是 zh-Hans、zh-Hant、ar、en、ja、ko、es、pt、ru、id,中文以外按语言代码认、不看地区,安卓 Locale 给的旧代码 in 等先换成现行代码再比,中文标签没写文字体系时按 ICU 的 `ULocale.addLikelySubtags` 补出来,Hant 是繁体、别的中文是简体,以前选「中文」存下的 zh-Hans 是简体中文):安卓 13 起交给系统的「应用语言」(`LocaleManager`,清单里 `android:localeConfig` 列出这些语言,系统设置里能改的是同一个值,系统负责记住和重建界面);安卓 11、12 记在本地,经 `AppLanguage.wrap` 套到各 Activity 的 `attachBaseContext` 和悬浮胶囊的 Compose 宿主,换了之后重建当前界面。
   Compose 里直接用 `stringResource`;界面以外算文字的地方(状态文案、通知、任务服务、胶囊的数据、工具的说法)用 `tr` / `trPlural`(`app/i18n/UiText.kt`),取的是按 App 语言的资源,JVM 单测里换成直接读资源文件的 `ResFileTexts`(断言中文的测试装 `ChineseTexts`,真机测试用 `ChineseUi` 临时把应用语言换成简体中文)。
   数量用复数资源,日期、星期、月份按 `uiLocale()` 写。
-  工具的说法以工具声明里的中文 label 为键查资源(`ToolLabels.TOOL_LABELS`)。
+  工具的说法按工具的动作(`Verb`)查资源(`ToolLabels.BY_VERB`;同一动作在不同界面说法不同的按工具名查 `BY_NAME`)。每个内置工具都要有对应条目(`ToolLabelsTest` 核对),只有插件等外来工具显示声明里的 label 或工具名。
   只翻界面:内置的 App 知识、技能、提示词照旧是中文;模型写的回答、提问、标题跟着用户说话的语言。

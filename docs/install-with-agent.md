@@ -81,7 +81,7 @@ echo "$URL"
 curl -fL -o UNI.apk "$URL"
 ```
 
-成功：`$URL` 形如 `https://github.com/wangzan101/Mika/releases/download/v0.1.N/Mika-v0.1.N.apk`，`curl` 没有报错，当前目录下有下载完的 `UNI.apk`。
+成功：`$URL` 形如 `https://github.com/wangzan101/Mika/releases/download/v0.1.N/UNI-v0.1.N.apk`，`curl` 没有报错，当前目录下有下载完的 `UNI.apk`。
 
 电脑上有 jq 的话，用它解析 JSON 更稳；做法一样，取 `assets` 里名字匹配 `UNI-v0.1.N.apk` 的那一项。
 

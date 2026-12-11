@@ -50,7 +50,7 @@
   - `LlmBrain.SPOKEN_STYLE`、`LlmBrain.toolSpec(tool: JsonObject): ToolSpec`（不变）
 
 - [ ] **Step 1：写失败测试**（假的 `StreamingChatModel` 记录收到的 messages）
-  - `noticeIsAddedAsMikaNoteAndAnswered`：`notice("Task A finished: booked")` 之后，模型收到的最后一条 message 角色是 `Role.User`、作者是 `Author.UNI`，文本以 `[update] ` 开头；ctx 收到模型的回复文字。
+  - `noticeIsAddedAsUNINoteAndAnswered`：`notice("Task A finished: booked")` 之后，模型收到的最后一条 message 角色是 `Role.User`、作者是 `Author.UNI`，文本以 `[update] ` 开头；ctx 收到模型的回复文字。
   - `seedPutsPriorTurnsBeforeFirstReply`：`seed(listOf(Turn("订日料","好，我让后面去订","desk")))` 之后再 `reply("几点？")`，模型收到的 messages 依次是 用户「订日料」、助手「好，我让后面去订」、用户「几点？」。
   - `seedAfterHistoryIsIgnored`：已经 `reply` 过一轮再 `seed`，history 不变。
 - [ ] **Step 2：** `./gradlew :core:test --tests '*DeskBrainTest*'` → FAIL（类不存在）
@@ -155,7 +155,7 @@
 - Test: `core/src/test/.../agent/ContextBuilderTest.kt`（加用例）、`app/src/test/.../chat/ConversationStoreTest.kt`（加用例）、`app/src/test/.../task/TaskServiceBriefTest.kt`（新）
 
 - [ ] **Step 1：写失败测试**
-  - `deskNoteIsPinnedMikaPieceNotUserWords`：ContextBuilder 输出里有 `desk_note` 段，标签是 `Trust.UNI.label`；压缩后这段还在。
+  - `deskNoteIsPinnedUNIPieceNotUserWords`：ContextBuilder 输出里有 `desk_note` 段，标签是 `Trust.UNI.label`；压缩后这段还在。
   - AgentLoop 层：带 deskNote 跑一轮以后，`utterances` 里只有 goal，没有 deskNote 的文字。
   - `turnTasksRoundTrip`：append 一个带 `deskTasks = listOf("c1","c2")` 的 Turn，重新读回来相等；没有这个字段的旧记录读成空列表。
   - `deskChildrenHiddenFromList`：`setDeskParent("c1","p")` 之后，会话列表不含 c1，`deskParent("c1") == "p"`。

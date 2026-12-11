@@ -3,7 +3,7 @@
   组件库开发用页面：在这个目录跑 python3 -m http.server，用浏览器打开 test.html 目测每个组件。
   桥是假的，数据在内存里两张表（entries 花销、todos 待办）。查询按 SQL 原文认（下面 QUERIES），不是真的 SQL。
   地址参数：
-    ?wire=1      假的是原生的 MikaBridge（经 __mikaReply、__mikaChanged），组件库自己定义 window.mika；不带时直接给假的 window.mika
+    ?wire=1      假的是原生的 UNIBridge（经 __mikaReply、__mikaChanged），组件库自己定义 window.mika；不带时直接给假的 window.mika
     ?host=zh     像宿主那样注入中文 mikaStrings 和主题变量；不带时看组件库的缺省值
     ?selftest=1  打开后自己提交表单、勾清单、撤销、删除，检查列表、数字、图都跟着刷新；结果写进 #selftest 和控制台
   不进 APK：app/build.gradle.kts 的 androidResources.ignoreAssetsPatterns 把它排除了（小应用只引用 mika-ui.js、mika-ui.css）。
@@ -231,7 +231,7 @@
 
     if (params.has('wire')) {
       // 假原生：和真桥一样异步回 __mikaReply，回的是 JSON 文字
-      window.MikaBridge = {
+      window.UNIBridge = {
         call: function (id, method, argsJson) {
           setTimeout(function () {
             var reply;

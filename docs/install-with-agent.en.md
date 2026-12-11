@@ -81,7 +81,7 @@ echo "$URL"
 curl -fL -o UNI.apk "$URL"
 ```
 
-Success: `$URL` looks like `https://github.com/wangzan101/Mika/releases/download/v0.1.N/Mika-v0.1.N.apk`, `curl` reports no error, and `UNI.apk` is in the current folder.
+Success: `$URL` looks like `https://github.com/wangzan101/Mika/releases/download/v0.1.N/UNI-v0.1.N.apk`, `curl` reports no error, and `UNI.apk` is in the current folder.
 
 If jq is available, parsing the JSON with it is more robust; the idea is the same: take the entry in `assets` whose name matches `UNI-v0.1.N.apk`.
 

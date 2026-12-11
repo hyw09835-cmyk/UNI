@@ -68,7 +68,7 @@ class PrivateHTTPSConnection(http.client.HTTPSConnection, PrivateHTTPConnection)
     pass
 
 
-class MikaApi:
+class UNIApi:
     def __init__(self, url, token, timeout=12):
         self.base = validate_url(url)
         self.target = urllib.parse.urlsplit(self.base)
