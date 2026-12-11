@@ -321,6 +321,11 @@
  <string name="video_provider">Service</string>
  <string name="video_no_providers">Add a model service first (video uses the same service and key).</string>
  <string name="video_model_name">Model</string>
+ <string name="video_models_loading">Loading models from the service…</string>
+ <string name="video_models_empty">No video models on this account. Open the ones you need in the service console, then tap Refresh.</string>
+ <string name="video_models_load_failed">Couldn’t load the model list. Check the network and API key, then tap Refresh.</string>
+ <string name="video_models_refresh">Refresh model list</string>
+ <string name="video_model_unsupported">The saved model isn’t in the list above. Pick a supported video model.</string>
  <string name="video_duration">Duration (seconds)</string>
  <string name="video_max_per_task">Videos per task</string>
  <string name="video_aspect">Aspect ratio</string>

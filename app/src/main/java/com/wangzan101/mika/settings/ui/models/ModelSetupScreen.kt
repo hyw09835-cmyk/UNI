@@ -219,6 +219,15 @@ fun ModelSetupScreen(
                     reactivateKeys = { vm.reactivateProviderKeys(p.id) },
                     remove = { vm.removeProvider(p.id); openProvider = null; allModels = false },
                     use = { r, model, done -> vm.useFromProvider(r, p.id, model, done) },
+                    useAsVideo = { model, done ->
+                        val backend = com.wangzan101.mika.core.model.VideoBackends.forBaseUrl(p.baseUrl)
+                        if (backend != null && backend.recognizes(model)) {
+                            val video = com.wangzan101.mika.settings.VideoSettings.get(context)
+                            video.setChoice(com.wangzan101.mika.settings.VideoChoice(p.id, model, backend.id))
+                            video.setEnabled(true)
+                        }
+                        done()
+                    },
                     clearPick = vm::clearManualPick,
                     setVision = { model, sees -> vm.setModelVision(p.id, model, sees) },
                     setServiceTier = { model, tier -> vm.setModelServiceTier(p.id, model, tier) },

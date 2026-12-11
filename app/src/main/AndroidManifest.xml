@@ -160,7 +160,7 @@
     </queries>
 
     <application
-        android:name=".UNIApp"
+        android:name=".MikaApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
@@ -316,7 +316,7 @@
         </service>
 
         <service
-            android:name=".a11y.UNIAccessibilityService"
+            android:name=".a11y.MikaAccessibilityService"
             android:exported="true"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -330,9 +330,9 @@
 
         <!-- 默认数字助理(app/assist/ 只放这几个入口,实现在 app/assistant/):系统只认 BIND_VOICE_INTERACTION 绑定;
              RecognitionService 是成为可选助理的硬性要求,只是占位。全名不能改,系统设置里存着它们。
-             UNIAssistActivity 接按 Activity 启动助手的入口(ASSIST / VOICE_COMMAND),有的系统不把语音交互服务交给第三方,只走这条。 -->
+             MikaAssistActivity 接按 Activity 启动助手的入口(ASSIST / VOICE_COMMAND),有的系统不把语音交互服务交给第三方,只走这条。 -->
         <activity
-            android:name=".assist.UNIAssistActivity"
+            android:name=".assist.MikaAssistActivity"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/app_name"
@@ -349,7 +349,7 @@
             </intent-filter>
         </activity>
         <service
-            android:name=".assist.UNIVoiceInteractionService"
+            android:name=".assist.MikaVoiceInteractionService"
             android:exported="true"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_VOICE_INTERACTION">
@@ -361,11 +361,11 @@
                 android:resource="@xml/voice_interaction" />
         </service>
         <service
-            android:name=".assist.UNIVoiceSessionService"
+            android:name=".assist.MikaVoiceSessionService"
             android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
         <service
-            android:name=".assist.UNIRecognitionService"
+            android:name=".assist.MikaRecognitionService"
             android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
@@ -405,7 +405,7 @@
 
         <!-- 通话:Telecom 绑定伴侣 InCallService,系统电话仍用自己的通话界面;前台服务在锁屏时撑住进程。 -->
         <service
-            android:name=".calls.UNIInCallService"
+            android:name=".calls.MikaInCallService"
             android:exported="true"
             android:permission="android.permission.BIND_INCALL_SERVICE">
             <intent-filter>

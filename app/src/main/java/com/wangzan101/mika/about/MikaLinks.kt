@@ -7,7 +7,7 @@ import java.net.URLEncoder
  * [X] / [NEW_ISSUE] 等个人入口留空,避免界面误开。
  */
 object MikaLinks {
-    const val REPO = "https://github.com/wangzan101/Mika"
+    const val REPO = "https://github.com/hyw09835-cmyk/UNI"
     const val REPO_LABEL = ""
     const val README = ""
     const val RELEASES = "$REPO/releases"
@@ -15,7 +15,7 @@ object MikaLinks {
     const val X = ""
     const val X_HANDLE = ""
     /** 检查更新用的发布接口(不登录,每小时有次数限制)。 */
-    const val LATEST_RELEASE_API = "https://api.github.com/repos/wangzan101/Mika/releases/latest"
+    const val LATEST_RELEASE_API = "https://api.github.com/repos/hyw09835-cmyk/UNI/releases/latest"
 
     /** 反馈时预先填进问题模板的设备与版本信息。 */
     data class Device(

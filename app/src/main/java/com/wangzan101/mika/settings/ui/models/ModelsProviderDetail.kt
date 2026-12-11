@@ -21,6 +21,7 @@ import com.wangzan101.mika.ui.components.MikaTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +45,7 @@ import com.wangzan101.mika.settings.BaseUrlUpdate
 import com.wangzan101.mika.settings.Provider
 import com.wangzan101.mika.settings.ProviderConfig
 import com.wangzan101.mika.settings.ProviderStore
+import com.wangzan101.mika.settings.VideoSettings
 import com.wangzan101.mika.settings.canEditBaseUrl
 import com.wangzan101.mika.ui.components.BarIconButton
 import com.wangzan101.mika.ui.components.ButtonKind
@@ -78,6 +81,11 @@ class ProviderDetailActions(
      * 进度和原因在 [ModelSetupUi.manualPick]。
      */
     val use: (ModelRole, String, () -> Unit) -> Unit = { _, _, _ -> },
+    /**
+     * 把这家的一个模型设为视频生成模型(写入 [com.wangzan101.mika.settings.VideoSettings] 并打开开关)。
+     * 只有服务商地址能生成视频时「用作」面板才有这项。
+     */
+    val useAsVideo: (String, () -> Unit) -> Unit = { _, _ -> },
     /** 清掉上次保存或试调用的结果(「用作」面板打开时)。 */
     val clearPick: () -> Unit = {},
     /** 用户说这家的一个模型能不能看图(「用作」面板里的开关)。 */
@@ -201,6 +209,14 @@ fun ProviderDetailContent(ui: ModelSetupUi, p: Provider, actions: ProviderDetail
     var using by remember { mutableStateOf<String?>(null) }
     val state = ui.listing[p.id]
     val list = ui.sortedOptions(p)
+    val context = LocalContext.current
+    val videoState by remember { VideoSettings.get(context) }.state.collectAsState()
+    fun usedAsVideo(modelId: String): Boolean {
+        val choice = videoState.choice ?: return false
+        val backend = com.wangzan101.mika.core.model.VideoBackends.forBaseUrl(p.baseUrl) ?: return false
+        return videoState.enabled && choice.providerId == p.id &&
+            choice.model.equals(modelId, ignoreCase = true) && backend.recognizes(modelId)
+    }
     Page(ModelsCopy.providerName(p), onBack) {
         // ── Connection status ──────────────────────────────────────────────
         if (p.kind == ProviderConfig.Kind.ChatGpt) {
@@ -280,7 +296,7 @@ fun ProviderDetailContent(ui: ModelSetupUi, p: Provider, actions: ProviderDetail
         }
         GroupCard(note = if (list.isNotEmpty()) ModelsCopy.MODELS_NOTE else null) {
             list.take(MODEL_PREVIEW).forEachIndexed { i, o ->
-                ModelListRow(o, ui.rolesOf(p.id, o.id), first = i == 0) { using = o.id }
+                ModelListRow(o, ui.rolesOf(p.id, o.id), usedAsVideo(o.id), first = i == 0) { using = o.id }
             }
             if (list.size > MODEL_PREVIEW) {
                 ListRow(null, ModelsCopy.viewAll(list.size), titleColor = c.accent, onClick = actions.showAll) { RowChevron() }

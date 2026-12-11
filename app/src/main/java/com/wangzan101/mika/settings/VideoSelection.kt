@@ -48,7 +48,8 @@ object VideoProviders {
             ?: return VideoSelection.Stale(VideoSelection.Reason.NoLongerCompatible)
         val target = VideoProvider(provider, backend)
         val model = choice.model.trim()
-        if (model.isEmpty()) return VideoSelection.NoModel(target)
+        // 空的、或不是本协议认得出的视频模型(手填 ep-、对话模型等):不当成可用,避免按错能力配时长/画幅
+        if (model.isEmpty() || !backend.recognizes(model)) return VideoSelection.NoModel(target)
         return VideoSelection.Ready(target, model, backend.capabilities(model))
     }
 }

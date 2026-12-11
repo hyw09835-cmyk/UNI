@@ -54,11 +54,9 @@ class ArkSeedanceTest {
         assertEquals(setOf("480p", "720p"), ArkSeedance.capabilities("Doubao-Seedance-2-0-Mini").resolutions)
     }
 
-    @Test fun unrecognisedModelsGetWhatEveryDocumentedModelAccepts() {
-        val caps = ArkSeedance.capabilities("ep-20261126123456-abcde")
-        assertEquals(4..15, caps.durations)
-        assertEquals(setOf("480p", "720p"), caps.resolutions)
-        assertTrue(caps.firstFrameKeepsAspect)
-        assertFalse(caps.supportsAudio)
+    @Test fun inferenceEndpointsAndChatModelsAreNotRecognised() {
+        assertFalse(ArkSeedance.recognizes("ep-20261126123456-abcde"))
+        assertFalse(ArkSeedance.recognizes("doubao-pro-32k"))
+        assertTrue(ArkSeedance.recognizes("doubao-seedance-2-0-mini-260615"))
     }
 }

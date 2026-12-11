@@ -1,6 +1,7 @@
 package com.wangzan101.mika.core.model
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 
 /**
  * 火山方舟 Seedance 视频生成的声明。依据方舟官方文档(2026-11 核对):
@@ -14,39 +15,44 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  */
 object ArkSeedance : VideoBackend {
     override val id = "ark-seedance"
-    override val modelHint = "doubao-seedance-2-0-260128"
+    override val modelHint = "doubao-seedance-2-0-mini-260615"
 
     private const val HOST = "ark.cn-beijing.volces.com"
     private const val PATH = "/api/v3"
 
+    override suspend fun listModels(
+        baseUrl: String,
+        apiKey: String?,
+        http: OkHttpClient,
+        headers: Map<String, String>,
+    ): Result<List<VideoModelOption>> = ArkVideoModels.list(baseUrl, apiKey, http, headers)
+
     private val ASPECTS = setOf("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
     private val BASIC_RESOLUTIONS = setOf("480p", "720p")
     private val ALL_RESOLUTIONS = setOf("480p", "720p", "1080p", "4k")
-
-    /** 认不出的模型:2.0 与 2.5 都接受的取值;带首帧时发 adaptive(两代都接受),不发 generate_audio(用服务商默认)。 */
-    internal val COMMON = VideoCapabilities(
-        durations = 4..15, aspects = ASPECTS, resolutions = BASIC_RESOLUTIONS,
-        supportsFirstFrame = true, firstFrameKeepsAspect = true, supportsAudio = false,
-    )
 
     override fun serves(baseUrl: String): Boolean {
         val url = baseUrl.trim().toHttpUrlOrNull() ?: return false
         return url.isHttps && url.host == HOST && url.port == 443 && url.encodedPath.trimEnd('/') == PATH
     }
 
+    /** 只认 ID 里带 seedance 的官方模型;控制台推理接入点 `ep-…`、对话模型不认。 */
+    override fun recognizes(model: String): Boolean = "seedance" in model.trim().lowercase()
+
     override fun capabilities(model: String): VideoCapabilities {
         val id = model.trim().lowercase()
+        require(recognizes(id)) { "not a Seedance video model: $model" }
         val light = listOf("flash", "fast", "mini").any { it in id }
         return when {
             "seedance-2-5" in id -> VideoCapabilities(
                 durations = 4..30, aspects = ASPECTS, resolutions = if (light) BASIC_RESOLUTIONS else ALL_RESOLUTIONS,
                 supportsFirstFrame = true, firstFrameKeepsAspect = true, supportsAudio = true,
             )
-            "seedance-2-0" in id -> VideoCapabilities(
+            else -> VideoCapabilities(
+                // 2.0 与名字里只有 seedance、未标 2.5 的都按 2.0 档
                 durations = 4..15, aspects = ASPECTS, resolutions = if (light) BASIC_RESOLUTIONS else ALL_RESOLUTIONS,
                 supportsFirstFrame = true, firstFrameKeepsAspect = false, supportsAudio = true,
             )
-            else -> COMMON
         }
     }
 

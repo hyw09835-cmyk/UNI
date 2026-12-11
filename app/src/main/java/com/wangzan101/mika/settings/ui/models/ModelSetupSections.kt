@@ -13,16 +13,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.core.model.ModelRole
 import com.wangzan101.mika.settings.ModelContextSettings
 import com.wangzan101.mika.settings.RoleChoice
+import com.wangzan101.mika.settings.VideoSettings
 import com.wangzan101.mika.settings.VoiceChoice
+import com.wangzan101.mika.settings.ui.models.ModelsCopy.RoleLine
 import com.wangzan101.mika.ui.components.FooterNote
 import com.wangzan101.mika.ui.components.GroupCard
 import com.wangzan101.mika.ui.components.Hairline
@@ -145,9 +150,17 @@ internal fun ImageModelSection(ui: ModelSetupUi, onImage: (() -> Unit)?) {
 @Composable
 internal fun VideoModelSection(onVideo: (() -> Unit)?) {
     if (onVideo == null) return
+    val context = LocalContext.current
+    val videoState by remember { VideoSettings.get(context) }.state.collectAsState()
+    val choice = videoState.choice
+    val line = if (!videoState.enabled || choice?.model.isNullOrBlank()) {
+        ModelsCopy.videoLine()
+    } else {
+        RoleLine(choice!!.model, stringResource(R.string.role_video_what), isModel = true)
+    }
     GroupCard {
         ListRow(ModelsCopy.VIDEO_ICON, stringResource(R.string.role_video), first = true, onClick = onVideo) {
-            RowValue(ModelsCopy.videoLine().title)
+            RowValue(line.title)
             RowChevron()
         }
     }

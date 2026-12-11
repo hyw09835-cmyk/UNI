@@ -318,6 +318,11 @@
  <string name="video_provider">服务商</string>
  <string name="video_no_providers">先添加一个模型服务商（视频用同一家和同一个 Key）。</string>
  <string name="video_model_name">模型</string>
+ <string name="video_models_loading">正在从服务商拉取模型列表…</string>
+ <string name="video_models_empty">这个账号下还没有可用的视频模型。请到服务商控制台开通后点「刷新」。</string>
+ <string name="video_models_load_failed">拉取模型列表失败。请检查网络和 API Key 后点「刷新」。</string>
+ <string name="video_models_refresh">刷新模型列表</string>
+ <string name="video_model_unsupported">已保存的模型不在上方列表里。请改选一个支持的视频模型。</string>
  <string name="video_duration">时长（秒）</string>
  <string name="video_max_per_task">每个任务最多几个视频</string>
  <string name="video_aspect">画面比例</string>

@@ -40,6 +40,18 @@ class VideoSelectionTest {
         assertEquals(VideoSelection.NoModel(VideoProvider(ark, ArkSeedance)), selection)
     }
 
+    @Test fun aHandTypedEndpointOrChatModelIsNotReady() {
+        // 旧版允许手填 ep- / 对话模型,能力会对不上;现在一律不当成可用
+        assertEquals(
+            VideoSelection.NoModel(VideoProvider(ark, ArkSeedance)),
+            VideoProviders.resolve(VideoChoice("ark", "ep-20261126-abc", ArkSeedance.id), listOf(ark)),
+        )
+        assertEquals(
+            VideoSelection.NoModel(VideoProvider(ark, ArkSeedance)),
+            VideoProviders.resolve(VideoChoice("ark", "doubao-pro-32k", ArkSeedance.id), listOf(ark)),
+        )
+    }
+
     @Test fun aRemovedProviderMakesTheChoiceStale() {
         assertEquals(
             VideoSelection.Stale(VideoSelection.Reason.ProviderRemoved),

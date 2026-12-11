@@ -225,7 +225,7 @@ class VideoGenerationTest {
         val server = MockWebServer()
         server.enqueue(MockResponse().setBody("""{"id":"job-5"}"""))
         repeat(50) { server.enqueue(MockResponse().setBody("""{"status":"queued"}""")) }
-        val model = ArkSeedanceModel(server.url("/api/v3").toString().trimEnd('/'), "k", "m", ArkSeedance.COMMON, OkHttpClient(),
+        val model = ArkSeedanceModel(server.url("/api/v3").toString().trimEnd('/'), "k", "m", ArkSeedance.capabilities(MODEL), OkHttpClient(),
             pollMs = 20, timeoutMs = 60_000)
         val stages = mutableListOf<VideoJobStage>()
         val job = launch { model.generate(VideoRequest("x", 5, "16:9", "720p")) { stages += it } }
@@ -298,8 +298,12 @@ class VideoGenerationTest {
         assertEquals("16:9", model.submitBody(VideoRequest("go", 5, "16:9", "720p"))["ratio"]!!.jsonPrimitive.content)
     }
 
-    @Test fun arkOmitsTheAudioFlagForModelsItDoesNotRecognise() = runBlocking {
-        val model = ArkSeedanceModel("https://ark.cn-beijing.volces.com/api/v3", "k", "ep-20261126-abc", ArkSeedance.capabilities("ep-20261126-abc"), OkHttpClient())
+    @Test fun arkOmitsTheAudioFlagWhenCapabilitiesSayNoAudio() = runBlocking {
+        val caps = VideoCapabilities(
+            durations = 4..15, aspects = setOf("16:9"), resolutions = setOf("720p"),
+            supportsFirstFrame = true, firstFrameKeepsAspect = true, supportsAudio = false,
+        )
+        val model = ArkSeedanceModel("https://ark.cn-beijing.volces.com/api/v3", "k", "doubao-seedance-2-0-260128", caps, OkHttpClient())
         assertFalse("generate_audio" in model.submitBody(VideoRequest("go", 5, "16:9", "720p")).keys)
     }
 

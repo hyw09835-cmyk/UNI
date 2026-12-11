@@ -42,20 +42,39 @@ object OpenAiVideos : VideoBackend {
     /** 文档只收这三个时长;工具给的秒数按最近的一档发。 */
     internal val SECONDS = listOf(4, 8, 12)
 
+    /** 官方 Videos API 写明的模型;没有 Models 列表接口,设置页就列这几档。 */
+    internal val KNOWN = listOf(
+        VideoModelOption("sora-2", "Sora 2"),
+        VideoModelOption("sora-2-pro", "Sora 2 Pro"),
+    )
+
     override fun serves(baseUrl: String): Boolean {
         val url = baseUrl.trim().toHttpUrlOrNull() ?: return false
         if (!url.isHttps) return false
         return url.host == "api.openai.com" && url.port == 443
     }
 
-    override fun capabilities(model: String): VideoCapabilities = VideoCapabilities(
-        durations = SECONDS.first()..SECONDS.last(),
-        aspects = setOf("16:9", "9:16"),
-        resolutions = if ("pro" in model.trim().lowercase()) setOf("720p", "1080p") else setOf("720p"),
-        supportsFirstFrame = true,
-        firstFrameKeepsAspect = false,
-        supportsAudio = false,
-    )
+    override fun recognizes(model: String): Boolean =
+        KNOWN.any { it.id.equals(model.trim(), ignoreCase = true) }
+
+    override suspend fun listModels(
+        baseUrl: String,
+        apiKey: String?,
+        http: OkHttpClient,
+        headers: Map<String, String>,
+    ): Result<List<VideoModelOption>> = Result.success(KNOWN)
+
+    override fun capabilities(model: String): VideoCapabilities {
+        require(recognizes(model)) { "not an OpenAI video model: $model" }
+        return VideoCapabilities(
+            durations = SECONDS.first()..SECONDS.last(),
+            aspects = setOf("16:9", "9:16"),
+            resolutions = if ("pro" in model.trim().lowercase()) setOf("720p", "1080p") else setOf("720p"),
+            supportsFirstFrame = true,
+            firstFrameKeepsAspect = false,
+            supportsAudio = false,
+        )
+    }
 
     /** 最近的一档时长;一样近取长的。 */
     internal fun seconds(requested: Int): Int = SECONDS.minByOrNull { kotlin.math.abs(it - requested) * 2 - (if (it > requested) 1 else 0) }!!

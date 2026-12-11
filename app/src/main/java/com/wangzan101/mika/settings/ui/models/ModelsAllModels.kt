@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,14 +41,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.core.model.ModelRole
 import com.wangzan101.mika.core.model.OpenAiServiceTier
+import com.wangzan101.mika.core.model.VideoBackends
 import com.wangzan101.mika.settings.ModelOption
 import com.wangzan101.mika.settings.ModelOptions
 import com.wangzan101.mika.settings.Provider
+import com.wangzan101.mika.settings.VideoSettings
 import com.wangzan101.mika.ui.components.BarIconButton
 import com.wangzan101.mika.ui.components.MikaSwitch
 import com.wangzan101.mika.ui.components.FooterNote
@@ -81,6 +85,14 @@ fun AllModelsContent(ui: ModelSetupUi, p: Provider, actions: ProviderDetailActio
     val all = ui.sortedOptions(p)
     val q = filter.trim()
     val shown = all.filter { q.isEmpty() || it.id.contains(q, ignoreCase = true) }
+    val context = LocalContext.current
+    val videoState by remember { VideoSettings.get(context) }.state.collectAsState()
+    fun usedAsVideo(modelId: String): Boolean {
+        val choice = videoState.choice ?: return false
+        val backend = VideoBackends.forBaseUrl(p.baseUrl) ?: return false
+        return videoState.enabled && choice.providerId == p.id &&
+            choice.model.equals(modelId, ignoreCase = true) && backend.recognizes(modelId)
+    }
     PageBackground {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).windowInsetsPadding(WindowInsets.ime)) {
             TopBar(ModelsCopy.allModelsTitle(ModelsCopy.providerName(p)), MikaIcons.Back, onBack, stringResource(R.string.back), right = {
@@ -97,7 +109,7 @@ fun AllModelsContent(ui: ModelSetupUi, p: Provider, actions: ProviderDetailActio
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                 itemsIndexed(shown, key = { _, o -> o.id }) { i, o ->
                     Box(Modifier.fillMaxWidth().clip(rowShape(i, shown.size)).background(c.surface)) {
-                        ModelListRow(o, ui.rolesOf(p.id, o.id), first = i == 0) { using = o.id }
+                        ModelListRow(o, ui.rolesOf(p.id, o.id), usedAsVideo(o.id), first = i == 0) { using = o.id }
                     }
                 }
                 item {
@@ -122,7 +134,13 @@ private fun rowShape(i: Int, n: Int): RoundedCornerShape {
 
 /** 模型一行:模型名(等宽)和标签,右边标着它在给哪些用途干活。 */
 @Composable
-internal fun ModelListRow(o: ModelOption, roles: List<ModelRole>, first: Boolean, onClick: () -> Unit) {
+internal fun ModelListRow(
+    o: ModelOption,
+    roles: List<ModelRole>,
+    usedAsVideo: Boolean = false,
+    first: Boolean,
+    onClick: () -> Unit,
+) {
     Column {
         if (!first) Hairline(start = 16.dp)
         Row(
@@ -134,6 +152,7 @@ internal fun ModelListRow(o: ModelOption, roles: List<ModelRole>, first: Boolean
                 Box(Modifier.padding(top = 4.dp)) { Tags(o, accent = false) }
             }
             roles.forEach { StatusPill(ModelsCopy.roleName(it), PillTone.Accent) }
+            if (usedAsVideo) StatusPill(tr(R.string.role_video), PillTone.Accent)
             RowChevron()
         }
     }
@@ -142,6 +161,7 @@ internal fun ModelListRow(o: ModelOption, roles: List<ModelRole>, first: Boolean
 /**
  * 点一个模型后从底部打开「用作」面板(手填的模型也行)。上面是对话用途,点了就用:主模型先试调用一次
  * (试通过过的不再试,见 [ModelSetupViewModel.useFromProvider]),进度和原因显示在下面,没通过不改。
+ * 服务商地址能生成视频时多一项「视频模型」,写入视频设置并打开开关。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,6 +171,11 @@ internal fun UseAsSheet(ui: ModelSetupUi, p: Provider, model: String, actions: P
     val chatCapable = option != null
     val pick = ui.manualPick[p.id]
     val running = pick == ListState.Running
+    val videoBackend = remember(p.baseUrl) { VideoBackends.forBaseUrl(p.baseUrl) }
+    val context = LocalContext.current
+    val videoState by remember { VideoSettings.get(context) }.state.collectAsState()
+    val usedAsVideo = videoState.enabled && videoState.choice?.providerId == p.id &&
+        videoState.choice?.model.equals(model, ignoreCase = true) == true
     // 上次在别处保存、试调用的结果不带进来
     LaunchedEffect(p.id, model) { actions.clearPick() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.surface, shape = MikaShapes.SheetTop) {
@@ -170,6 +195,18 @@ internal fun UseAsSheet(ui: ModelSetupUi, p: Provider, model: String, actions: P
             } else {
                 // 目录里写明只有别的接口的模型:对话用途不列(设了也办不了事)
                 FooterNote(tr(R.string.model_not_chat_capable), Modifier.testTag("use-as-not-chat-capable"))
+            }
+            // 只有本协议认得出的视频模型才给「用作视频」(Seedance / Sora);对话模型、手填 ep- 不列,避免配错
+            if (videoBackend != null && videoBackend.recognizes(model)) {
+                RadioRow(
+                    tr(R.string.role_video),
+                    selected = usedAsVideo,
+                    first = !chatCapable,
+                    enabled = !running,
+                    subtitle = if (usedAsVideo) ModelsCopy.IN_USE else tr(R.string.role_video_what),
+                    modifier = Modifier.testTag("model-use-video"),
+                    onClick = { actions.useAsVideo(model, onDismiss) },
+                )
             }
             when {
                 running -> FooterNote(ModelSetupCopy.TESTING, Modifier.testTag("use-as-testing"))

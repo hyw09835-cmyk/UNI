@@ -267,8 +267,8 @@ class KeyPoolCoverageTest {
             server.enqueue(MockResponse().setBody("""{"id":"job-1"}"""))
             server.enqueue(MockResponse().setBody("""{"status":"succeeded","content":{"video_url":"http://cdn/v.mp4"}}"""))
             val pool = Pool("k1", "k2")
-            val model = ArkSeedanceModel(server.url("/api/v3").toString().trimEnd('/'), "", "m",
-                ArkSeedance.COMMON, OkHttpClient(), pollMs = 1, timeoutMs = 5_000,
+            val model = ArkSeedanceModel(server.url("/api/v3").toString().trimEnd('/'), "", "doubao-seedance-2-0-mini-260615",
+                ArkSeedance.capabilities("doubao-seedance-2-0-mini-260615"), OkHttpClient(), pollMs = 1, timeoutMs = 5_000,
                 keySupplier = pool.next, onKeyRejected = pool.reject)
 
             val out = model.generate(VideoRequest("a cat", 5, "16:9", "720p"))

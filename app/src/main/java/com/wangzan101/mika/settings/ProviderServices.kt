@@ -259,6 +259,17 @@ fun ProviderStore.videoModel(choice: VideoChoice?): VideoModel? {
 }
 
 /**
+ * 从这家能生成视频的服务商拉当前可用的视频模型(官方 Models API,或协议写明的那几档)。
+ * 网络/鉴权失败时 [Result] 为 failure;不提供手填入口。
+ */
+suspend fun ProviderStore.listVideoModels(provider: Provider, backend: com.wangzan101.mika.core.model.VideoBackend): Result<List<com.wangzan101.mika.core.model.VideoModelOption>> {
+    val key = (activeApiKey(provider.id) ?: providerKeys(provider.id).firstOrNull())
+        ?.trim()?.takeIf { it.isNotEmpty() && ApiKeyText.isHeaderLegal(it) }
+    val header = headers(provider.sessionHeader, ModelSession.fresh())
+    return runCatching { backend.listModels(provider.baseUrl.trim(), key, ProviderStore.shortHttp, header).getOrThrow() }
+}
+
+/**
  * 用户确认测试指定模型后，按真实任务的适配器和请求头建出 [model]，
  * 带一个无参数的工具([PROBE_TOOL])、请它调用;回复限得很短(协议允许的话,见 [buildModel])。
  * 回了工具调用为 [ProbeResult.ToolCalled],只回了话为 [ProbeResult.NoToolCall],请求失败带着服务端的报错原样返回。
